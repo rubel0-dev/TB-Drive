@@ -1,0 +1,684 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: http://127.0.0.1:*; media-src 'self' http://127.0.0.1:*; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TB Drive</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topo">
+  <div class="marca">
+    <img src="../assets/icon.png" alt="">
+    <div><b>TB Drive</b><small>Telegram Cloud Storage</small></div>
+  </div>
+  <nav id="mainNav" class="oculto">
+    <button class="nav ativo" data-tela="unidade">Drive</button>
+    <button class="nav" data-tela="media">Photos &amp; Videos</button>
+    <button class="nav" data-tela="arquivos">Files &amp; Folders</button>
+    <button class="nav" data-tela="opcoes">Settings</button>
+  </nav>
+  <div class="topo-dir">
+    <button class="theme-btn" id="btThemeQuick" title="Toggle Dark / Light theme">🌙</button>
+    <div class="usuario" id="usuario"></div>
+  </div>
+</header>
+
+<main>
+  <!-- Login: Single-page Step 1 (API Key + Direct Link) -> Step 2 (QR Code / Phone) -->
+  <section id="telaLogin" class="tela oculto">
+    <h1>Sign in to <span class="neon">TB Drive</span></h1>
+    <p class="sub">Connect your Telegram account via QR Code or Phone Number. Private channels are automatically archived &amp; muted.</p>
+    <p class="erro-inline oculto" id="semChave">Complete Step 1 below with your Telegram API key (`api_id` &amp; `api_hash`) to unlock QR / Phone sign-in.</p>
+
+    <div class="cartao oculto" id="passoChave">
+      <div class="row-between">
+        <h2>Step 1 · Telegram API Key (api_id &amp; api_hash)</h2>
+        <a href="https://my.telegram.org/apps" class="prim btn-sm link-btn" id="btAbrirMyTelegram" data-external-url="https://my.telegram.org/apps">https://my.telegram.org/apps ↗</a>
+      </div>
+      <div class="guide-bn">
+        <b>বাংলা গাইড (কীভাবে API ID ও API Hash পাবেন):</b>
+        <ol>
+          <li>সরাসরি <a href="https://my.telegram.org/apps" class="guide-link" data-external-url="https://my.telegram.org/apps">https://my.telegram.org/apps</a> লিংকে ক্লিক করুন (ব্রাউজারে ওপেন হবে) এবং আপনার Telegram নম্বর দিয়ে লগইন করুন।</li>
+          <li>লগইন করার পর <b>API development tools</b> অপশনে ক্লিক করুন।</li>
+          <li><b>App title</b>-এ লিখুন <code>TB Drive</code> এবং <b>Short name</b>-এ লিখুন <code>tbdrive</code> (বাকি ঘর ফাঁকা রাখতে পারেন), তারপর নিচে <b>Create application</b> বাটনে ক্লিক করুন।</li>
+          <li>স্ক্রিনে আসা <b>App api_id</b> (সংখ্যা) এবং <b>App api_hash</b> (৩২ অক্ষরের কোড) কপি করে নিচে বসিয়ে <b>Save and continue</b> দিন।</li>
+        </ol>
+      </div>
+      <div class="linha">
+        <label>api_id<input id="apiIdLogin" inputmode="numeric" placeholder="12345678" autocomplete="off"></label>
+        <label>api_hash<input id="apiHashLogin" type="password" placeholder="32 hex characters" autocomplete="off"></label>
+      </div>
+      <p class="erro-inline oculto" id="erroChave"></p>
+      <div class="acoes">
+        <button class="prim" id="btSalvarChaveLogin">Save and continue</button>
+        <button class="sec oculto" id="btCancelarChave">Back to sign in</button>
+      </div>
+    </div>
+
+    <div class="cartao step-locked-card oculto" id="passoLoginLocked">
+      <div class="row-between">
+        <h2>Step 2 · Connect Telegram Account (QR Code or Phone Number)</h2>
+        <span class="badge">Unlocks after Step 1</span>
+      </div>
+      <p class="dica">Save your <code>api_id</code> and <code>api_hash</code> above to reveal the QR Code scanner and Phone Number login right here.</p>
+    </div>
+
+    <div class="cartao oculto" id="passoReconectando">
+      <h2>Signing in to your account...</h2>
+      <p class="dica" id="dicaReconectando">Using your saved session automatically.</p>
+      <div class="barra"><i class="anda"></i></div>
+      <div class="acoes"><button class="sec" id="btOutraConta">Sign in with another account</button></div>
+    </div>
+
+    <div class="abas" id="abas">
+      <button class="aba ativo" data-aba="qr">QR Code</button>
+      <button class="aba" data-aba="tel">Phone Number</button>
+    </div>
+
+    <div class="cartao qrcartao" id="passoQr">
+      <div class="qrbox"><img id="qrImg" alt="Login QR Code"><div id="qrCarregando" class="qrcarr">Generating QR Code…</div></div>
+      <ol class="passos">
+        <li>Open <b>Telegram</b> on your phone.</li>
+        <li>Go to <b>Settings → Devices → Link Desktop Device</b>.</li>
+        <li>Scan this QR code (or switch to <b>Phone Number</b> above).</li>
+      </ol>
+    </div>
+
+    <div class="cartao oculto" id="passoTel">
+      <h2>Sign in with Phone Number</h2>
+      <div class="phone-row">
+        <label class="phone-country">Country code<select id="telCountry" aria-label="Phone country"></select></label>
+        <label class="phone-number">Phone number<input id="tel" placeholder="1700 000000" inputmode="tel" autocomplete="tel-national"></label>
+      </div>
+      <p class="dica" id="telPrevia"></p>
+      <div class="acoes"><button class="prim" id="btCodigo">Send verification code</button></div>
+    </div>
+
+    <div class="cartao oculto" id="passoCod">
+      <h2>Verification Code</h2>
+      <p class="dica" id="dicaCod">Enter the code sent to your Telegram app.</p>
+      <label>Code<input id="cod" inputmode="numeric" maxlength="8" placeholder="12345"></label>
+      <div class="acoes"><button class="prim" id="btEntrar">Sign in</button><button class="sec" id="btVoltarTel">Back</button></div>
+    </div>
+
+    <div class="cartao oculto" id="passoSenha">
+      <h2>Two-Step Verification</h2>
+      <p class="dica">Enter your Telegram cloud password to finish signing in.</p>
+      <label>Cloud password<input id="senha" type="password" autocomplete="off"></label>
+      <div class="acoes"><button class="prim" id="btSenha">Confirm</button></div>
+    </div>
+
+    <div class="cartao oculto" id="passoEscolherCanal">
+      <div class="row-between">
+        <h2>Select Main Private Channel</h2>
+        <span class="badge ok" id="loginCanalUserBadge"></span>
+      </div>
+      <div class="row-between" style="margin:6px 0 8px">
+        <div class="mini-badges" id="loginCanalCounts"></div>
+        <button class="sec btn-sm" id="btRecarregarCanaisLogin">↻ Refresh</button>
+      </div>
+      <p class="dica">Choose which private channel to connect as your Main TB Drive. Any Backup Telegrams previously added under that Main channel will be restored automatically.</p>
+      <p class="erro-inline oculto" id="erroCanalLogin"></p>
+      <div id="loginCanalLoading" class="dica oculto">Loading private channels from your Telegram account...</div>
+      <input id="filtroCanalLogin" placeholder="Filter private channels..." autocomplete="off" style="margin-bottom:8px">
+      <div class="convs" id="listaCanaisLogin" style="max-height:260px"></div>
+      <div class="linha" style="margin-top:12px;align-items:end">
+        <label>Or create a new TB Drive channel<input id="novoCanalLoginNome" placeholder="TB Drive" autocomplete="off"></label>
+        <div class="acoes">
+          <button class="prim btn-sm" id="btCriarCanalLogin">+ Create &amp; Login</button>
+          <button class="sec btn-sm" id="btCancelarCanalLogin">Use another account</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="acoes oculto" id="linhaTrocarChave"><button class="sec" id="btTrocarChave">Change API key</button></div>
+  </section>
+
+  <!-- Tab 1: Dashboard (Compact Drive on Left + Chart & Stats on Right) -->
+  <section id="telaUnidade" class="tela oculto">
+    <!-- First-time encryption setup (Default ON) -->
+    <div class="cartao setup-cifra oculto" id="setupCifraCard">
+      <h2>🔒 Encryption is ON by default — Set your Drive Password</h2>
+      <p class="dica">Every file uploaded to Telegram will be encrypted (AES-256) on your PC first. Telegram cannot read your files. Use this same password if you log in on another PC.</p>
+      <div class="linha">
+        <label>Create password (min 6 chars)<input type="password" id="setupCifra1" autocomplete="new-password"></label>
+        <label>Confirm password<input type="password" id="setupCifra2" autocomplete="new-password"></label>
+      </div>
+      <div class="acoes">
+        <button class="prim" id="btSetupCifra">Enable &amp; Save Password</button>
+        <button class="sec" id="btSkipCifra">Skip (Turn off encryption)</button>
+      </div>
+    </div>
+
+    <!-- Unlock prompt on another PC -->
+    <div class="cartao setup-cifra oculto" id="unlockCifraCard">
+      <h2>🔒 Enter Encryption Password</h2>
+      <p class="dica">This account contains encrypted files. Enter your password once to unlock them on this computer.</p>
+      <div class="linha">
+        <label>Encryption password<input type="password" id="unlockCifraInput" autocomplete="off"></label>
+      </div>
+      <div class="acoes"><button class="prim" id="btUnlockCifraDash">Unlock Drive</button></div>
+    </div>
+
+    <div class="aviso oculto" id="avisoWinfsp">
+      <span><b>WinFsp</b> missing (50 MB file limit).</span>
+      <button class="prim btn-sm" id="btWinfsp">Install WinFsp</button>
+    </div>
+
+    <div class="dash-toolbar">
+      <span class="dica">Drag cards to move anywhere · Drag edges or corners to resize</span>
+      <button class="sec btn-sm" id="btResetLayout">Reset Layout</button>
+    </div>
+
+    <div class="dash-canvas" id="dashCanvas">
+      <!-- Widget 1: Compact Drive Widget -->
+      <div class="dash-widget" data-widget-id="drive" id="widgetDrive">
+        <div class="widget-drag-bar" title="Drag to move"><span class="grip">⋮⋮</span><small>Drive Status</small></div>
+        <div class="disco-compact" id="disco">
+          <div class="disco-head">
+            <img src="../assets/icon.png" alt="" class="disco-mini-icon">
+            <div class="disco-meta">
+              <h2 id="discoTitulo">TB Drive</h2>
+              <span class="status-pill" id="discoSub">Connecting...</span>
+            </div>
+          </div>
+          <div class="disco-bar-wrap">
+            <div class="barra"><i id="discoBarFill" style="width:15%"></i></div>
+            <small id="discoUso">0 B used · unlimited</small>
+          </div>
+          <div class="disco-controls">
+            <label class="letra-inline">Drive<select id="letra"></select></label>
+            <button class="prim btn-sm" id="btMontar">Mount</button>
+            <button class="prim btn-sm oculto" id="btAbrir">Open Explorer</button>
+          </div>
+          <div class="mini-badges" id="dashBadges">
+            <span class="badge ok" id="badgeEnc">🔒 Encrypted</span>
+            <span class="badge" id="badgeBackup">Backup: Off</span>
+          </div>
+        </div>
+        <div class="resize-handle resize-r" data-resize="r"></div>
+        <div class="resize-handle resize-b" data-resize="b"></div>
+        <div class="resize-handle resize-br" data-resize="br"></div>
+      </div>
+
+      <!-- Widget 2: Live Transfers -->
+      <div class="dash-widget" data-widget-id="transfers" id="widgetTransfers">
+        <div class="widget-drag-bar" title="Drag to move"><span class="grip">⋮⋮</span><small>Transfers</small></div>
+        <div class="cartao compact-card">
+          <div class="row-between">
+            <h3>Live Transfers</h3>
+            <button class="sec btn-sm" id="btPauseUploads">⏸ Pause</button>
+          </div>
+          <div id="atividade" class="atividade"><p class="vazio">No active transfers.</p></div>
+        </div>
+        <div class="resize-handle resize-r" data-resize="r"></div>
+        <div class="resize-handle resize-b" data-resize="b"></div>
+        <div class="resize-handle resize-br" data-resize="br"></div>
+      </div>
+
+      <!-- Widget 3: Professional Storage Chart & Breakdown -->
+      <div class="dash-widget" data-widget-id="analytics" id="widgetAnalytics">
+        <div class="widget-drag-bar" title="Drag to move"><span class="grip">⋮⋮</span><small>Analytics</small></div>
+        <div class="cartao chart-card">
+          <div class="row-between">
+            <div>
+              <h2>Storage Analytics</h2>
+              <p class="dica" id="chartSub">Breakdown across your Telegram storage</p>
+            </div>
+            <div class="kpi-row">
+              <div class="kpi"><b id="nArq">0</b><span>Files</span></div>
+              <div class="kpi"><b id="nPastas">0</b><span>Folders</span></div>
+              <div class="kpi"><b id="nUso">0 B</b><span>Total Size</span></div>
+            </div>
+          </div>
+          <div class="chart-body">
+            <div class="donut-wrap" id="chartDonut"></div>
+            <div class="cat-bars" id="chartLegend"></div>
+          </div>
+        </div>
+        <div class="resize-handle resize-r" data-resize="r"></div>
+        <div class="resize-handle resize-b" data-resize="b"></div>
+        <div class="resize-handle resize-br" data-resize="br"></div>
+      </div>
+
+      <!-- Widget 4: Permanent Delete (PC, Apps & Drive) -->
+      <div class="dash-widget" data-widget-id="shredder" id="widgetShredder">
+        <div class="widget-drag-bar" title="Drag to move"><span class="grip">⋮⋮</span><small>Permanent Delete Tool</small></div>
+        <div class="cartao shred-card" id="shredDropZone">
+          <div class="row-between">
+            <div>
+              <h2>🗑️ Permanent Delete <span class="badge err">No Recycle Bin · Unrecoverable</span></h2>
+              <p class="dica">Select any file, folder, or application from your PC (C:, D:, etc.) or TB Drive to delete permanently without going to Recycle Bin or Trash.</p>
+            </div>
+            <div class="acoes">
+              <button class="sec btn-sm" id="btShredFiles">📄 Select Files</button>
+              <button class="sec btn-sm" id="btShredFolders">📁 Select Folders</button>
+              <button class="sec btn-sm" id="btShredApp">🧩 Select App</button>
+              <button class="sec btn-sm oculto" id="btShredClear">Clear</button>
+              <button class="perigo btn-sm" id="btShredRun" disabled>🔥 Delete Permanently</button>
+            </div>
+          </div>
+          <div class="shred-list" id="shredList">
+            <div class="shred-empty">Drop files, folders, or app shortcuts here — or use the buttons above to choose items from your computer or TB Drive.</div>
+          </div>
+        </div>
+        <div class="resize-handle resize-r" data-resize="r"></div>
+        <div class="resize-handle resize-b" data-resize="b"></div>
+        <div class="resize-handle resize-br" data-resize="br"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Tab 2: Photos & Videos -->
+  <section id="telaMedia" class="tela oculto">
+    <div class="toolbar">
+      <div class="pills" id="mediaFilters">
+        <button class="pill ativo" data-cat="all">All Media</button>
+        <button class="pill" data-cat="Photos">Photos</button>
+        <button class="pill" data-cat="Videos">Videos</button>
+      </div>
+      <div class="toolbar-right">
+        <label class="chave media-proj-toggle" title="Include images inside coding project folders"><input type="checkbox" id="optShowProjectMedia"> Show project files</label>
+        <input id="mediaSearch" placeholder="Search photos or videos..." spellcheck="false">
+        <select id="mediaSort">
+          <option value="newest">Newest first</option>
+          <option value="oldest">Oldest first</option>
+          <option value="largest">Largest first</option>
+        </select>
+        <button class="prim btn-sm" id="btUploadMedia">⬆ Upload</button>
+      </div>
+    </div>
+    <div class="media-grid" id="mediaGrid"><p class="vazio">No photos or videos found yet.</p></div>
+  </section>
+
+  <!-- Tab 3: Files & Folders -->
+  <section id="telaArquivos" class="tela oculto">
+    <div class="toolbar">
+      <div class="pills" id="fileFilters">
+        <button class="pill ativo" data-cat="all">All</button>
+        <button class="pill" data-cat="folders">Folders</button>
+        <button class="pill" data-cat="Documents">PDF &amp; Docs</button>
+        <button class="pill" data-cat="Music">Music</button>
+        <button class="pill" data-cat="Archives">Archives</button>
+        <button class="pill" data-cat="Programs">Programs</button>
+        <button class="pill" data-cat="Other">Other</button>
+        <button class="pill" data-cat="trash">🗑 Trash (<span id="trashPillCount">0</span>)</button>
+      </div>
+      <div class="toolbar-right">
+        <input id="fileSearch" placeholder="Search files or folders..." spellcheck="false">
+        <button class="sec btn-sm" id="btUploadFiles">⬆ Upload Files</button>
+        <button class="prim btn-sm" id="btNovaPasta">+ New Folder</button>
+        <button class="perigo btn-sm oculto" id="btEmptyTrash">Empty Trash</button>
+      </div>
+    </div>
+    <div class="breadcrumb" id="fileBreadcrumb"></div>
+    <div class="dropzone" id="fileDropZone">Drag &amp; drop files here to upload (auto-encrypted &amp; deduplicated)</div>
+    <div class="cartao new-folder-box oculto" id="novaPastaBox">
+      <div class="linha">
+        <label><span id="novaPastaLabel">New Folder Name</span><input id="novaPastaNome" placeholder="e.g. Study Notes or MyProject"></label>
+      </div>
+      <div class="acoes">
+        <button class="prim btn-sm" id="btCriarPastaOk">Create Folder</button>
+        <button class="sec btn-sm" id="btCriarPastaCancel">Cancel</button>
+      </div>
+    </div>
+    <div class="cartao table-card">
+      <div class="file-list" id="fileList"><p class="vazio">No files or folders yet.</p></div>
+    </div>
+  </section>
+
+  <!-- Tab 4: Settings -->
+  <section id="telaOpcoes" class="tela oculto">
+    <div class="settings-grid">
+      <!-- Appearance & Drive -->
+      <div class="cartao">
+        <h2>Drive &amp; Appearance</h2>
+        <div class="set-row">
+          <span class="set-label">Theme</span>
+          <div class="pills">
+            <button class="pill" id="btThemeDark">Dark</button>
+            <button class="pill" id="btThemeLight">Light</button>
+          </div>
+        </div>
+        <div class="set-row">
+          <span class="set-label">Auto Mount</span>
+          <div class="set-right">
+            <label class="switch" title="Mount the drive automatically after login"><input type="checkbox" id="optAutoMount"><span class="track"></span></label>
+          </div>
+        </div>
+        <div class="set-row">
+          <span class="set-label">Start with Windows</span>
+          <div class="set-right">
+            <label class="switch" title="Start TB Drive silently when Windows starts"><input type="checkbox" id="optAutoStart"><span class="track"></span></label>
+          </div>
+        </div>
+        <div class="set-row">
+          <span class="set-label">Disk Cache (optional)</span>
+          <div class="set-right">
+            <input class="size-input oculto" id="optCache" type="text" inputmode="numeric" value="Automatic" placeholder="Automatic" title="Optional disk cache size in GB (Automatic = default)">
+            <label class="switch" title="OFF: stream from Telegram with a small temporary RAM buffer. ON: keep playback chunks and file writes in the selected local cache folder."><input type="checkbox" id="optDiskCache"><span class="track"></span></label>
+          </div>
+        </div>
+        <div class="set-row">
+          <span class="set-label">Preview Cache (optional)</span>
+          <div class="set-right">
+            <input class="size-input oculto" id="optPrevias" type="text" inputmode="numeric" value="Automatic" placeholder="Automatic" title="Optional preview cache size in MB (Automatic = default)">
+            <label class="switch" title="Optional preview chunk cache. OFF by default so nothing heavy is stored on the PC."><input type="checkbox" id="optPrevCache"><span class="track"></span></label>
+          </div>
+        </div>
+        <div class="set-row">
+          <span class="set-label">Preload Thumbnails</span>
+          <div class="set-right">
+            <label class="switch" title="Optional background Explorer thumbnail preload (can slow the drive while scanning)"><input type="checkbox" id="optMiniaturas"><span class="track"></span></label>
+          </div>
+        </div>
+        <p class="dica caminho" id="infoPastaCache"></p>
+        <p class="dica" id="infoPreviasStatus"></p>
+        <div class="acoes">
+          <button class="prim btn-sm" id="btSalvarOpc">Save Settings</button>
+          <button class="sec btn-sm" id="btPastaCache">Change Cache Folder</button>
+          <button class="sec btn-sm" id="btPastaPadrao">Default Folder</button>
+          <button class="sec btn-sm" id="btLimparPrevias">Clear Preview Cache</button>
+        </div>
+      </div>
+
+      <!-- Encryption (Default ON) -->
+      <div class="cartao">
+        <h2>Encryption (AES-256 · Default ON)</h2>
+        <p class="dica" id="cifraStatus"></p>
+        <div id="cifraNova" class="oculto">
+          <div class="linha">
+            <label>Create password (min 6 chars)<input type="password" id="cifraSenha1" autocomplete="new-password"></label>
+            <label>Repeat password<input type="password" id="cifraSenha2" autocomplete="new-password"></label>
+          </div>
+          <div class="acoes"><button class="prim btn-sm" id="btCifraLigar">Enable Encryption</button></div>
+        </div>
+        <div id="cifraDesbloq" class="oculto">
+          <div class="linha"><label>Encryption password<input type="password" id="cifraSenhaDesbloq" autocomplete="off"></label></div>
+          <div class="acoes"><button class="prim btn-sm" id="btCifraDesbloq">Unlock on this PC</button></div>
+        </div>
+        <div id="cifraAtiva" class="oculto">
+          <div class="set-row">
+            <span class="set-label">Encrypt Uploads</span>
+            <div class="set-right">
+              <label class="switch" title="Encrypt every new upload with AES-256 (hidden from Telegram)"><input type="checkbox" id="optCifrar"><span class="track"></span></label>
+            </div>
+          </div>
+          <div id="cifraToggleConfirm" class="oculto" style="padding:10px;border:1px solid var(--borda);border-radius:10px;background:var(--painel2)">
+            <label><span id="cifraTogglePrompt">Enter your encryption password to confirm</span><input type="password" id="cifraToggleSenha" autocomplete="off"></label>
+            <label id="cifraToggleConfirm2Wrap" class="oculto" style="margin-top:8px"><span>Confirm password</span><input type="password" id="cifraToggleSenha2" autocomplete="off"></label>
+            <p class="dica oculto" id="cifraToggleStatus" role="status" aria-live="polite"></p>
+            <p class="erro-inline oculto" id="cifraToggleError" role="alert"></p>
+            <div class="acoes" style="margin-top:8px">
+              <button class="prim btn-sm" id="btCifraToggleOk">Confirm</button>
+              <button class="sec btn-sm" id="btCifraToggleCancel">Cancel</button>
+            </div>
+          </div>
+          <div class="set-row">
+            <span class="set-label">Encrypt File Names</span>
+            <div class="set-right">
+              <label class="switch" title="Encrypt file &amp; folder names index on Telegram"><input type="checkbox" id="optCifrarIndice"><span class="track"></span></label>
+            </div>
+          </div>
+          <details>
+            <summary>Change encryption password</summary>
+            <div class="linha">
+              <label>Current<input type="password" id="cifraAtual" autocomplete="off"></label>
+              <label>New<input type="password" id="cifraNova1" autocomplete="new-password"></label>
+              <label>Repeat<input type="password" id="cifraNova2" autocomplete="new-password"></label>
+            </div>
+            <div class="acoes"><button class="sec btn-sm" id="btCifraTrocar">Update Password</button></div>
+          </details>
+        </div>
+      </div>
+
+      <!-- Main & Multi-Backup Account Health -->
+      <div class="cartao span-2">
+        <div class="row-between">
+          <h2>Telegram Accounts &amp; Backup Failover</h2>
+          <div class="acoes">
+            <button class="prim btn-sm" id="btAddBackup">+ Add Backup Telegram</button>
+            <button class="sec btn-sm" id="btChecarSaude">Check Health Now</button>
+          </div>
+        </div>
+        <p class="dica">Add one or more Backup Telegram accounts. Files replicate gently in the background; if Main's channel is deleted or account fails, a healthy Backup automatically becomes Main with zero Drive interruption.</p>
+        <div class="aviso oculto" id="promotedNoticeBanner"></div>
+
+        <div class="health-grid">
+          <!-- Main Health Card -->
+          <div class="health-card" id="mainHealthCard">
+            <div class="row-between">
+              <b>Main Telegram Account</b>
+              <span class="health-badge" id="mainHealthBadge">Checking...</span>
+            </div>
+            <div class="dica" id="mainHealthInfo">—</div>
+            <div class="health-bar" id="mainHealthBar"></div>
+            <div class="acoes">
+              <button class="prim btn-sm oculto" id="btRecoverMain">Recreate Channel &amp; Restore from Backup</button>
+              <button class="sec btn-sm" id="btTrocarMain">Change / Re-link Main Account</button>
+              <button class="sec btn-sm" id="btBackup">Save Index Now</button>
+            </div>
+          </div>
+
+          <!-- Dynamic Multi-Backup Cards -->
+          <div id="backupAccountsList" class="backup-list"></div>
+        </div>
+
+        <!-- Inline Backup Login Box -->
+        <div class="cartao oculto" id="backupLoginBox">
+          <div class="row-between">
+            <h3 id="backupLoginTitle">Connect Backup Telegram Account</h3>
+            <button class="sec btn-sm" id="btCancelBackupLogin">Cancel</button>
+          </div>
+          <div class="abas">
+            <button class="aba ativo" id="bTabQr">QR Code</button>
+            <button class="aba" id="bTabTel">Phone Number</button>
+          </div>
+          <div id="bPassoQr" class="qrcartao">
+            <div class="qrbox"><img id="bQrImg" alt="Backup QR"><div id="bQrLoading" class="qrcarr">Generating QR…</div></div>
+            <ol class="passos">
+              <li>Open your <b>second Telegram account</b> on your phone.</li>
+              <li>Go to <b>Settings → Devices → Link Desktop Device</b>.</li>
+              <li>Scan this QR code. A private archived channel <b>TB Drive Backup</b> will be created.</li>
+            </ol>
+          </div>
+          <div id="bPassoTel" class="oculto">
+            <div class="phone-row">
+              <label class="phone-country">Country code<select id="bTelCountry" aria-label="Backup phone country"></select></label>
+              <label class="phone-number">Backup phone number<input id="bTel" placeholder="1700 000000" inputmode="tel" autocomplete="tel-national"></label>
+            </div>
+            <div class="acoes"><button class="prim btn-sm" id="btBCodigo">Send Code</button></div>
+          </div>
+          <div id="bPassoCod" class="oculto">
+            <label>Verification Code<input id="bCod" placeholder="12345" autocomplete="off"></label>
+            <div class="acoes"><button class="prim btn-sm" id="btBEntrar">Verify</button></div>
+          </div>
+          <div id="bPassoSenha" class="oculto">
+            <label>Two-step password<input id="bSenha" type="password" autocomplete="off"></label>
+            <div class="acoes"><button class="prim btn-sm" id="btBSenha">Confirm</button></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Multiple Drive Channels (Switch in 1 Click without Logout) -->
+      <div class="cartao span-2">
+        <div class="row-between">
+          <h2>Drive Channels (Switch Without Logout)</h2>
+          <button class="sec btn-sm" id="btShowNewProfile">+ Add Another Drive / Channel</button>
+        </div>
+        <p class="dica">Create separate Telegram channels for different workspaces and switch your computer's mounted Drive between them in 1 click—no logout needed.</p>
+        <div class="convs" id="profilesList"></div>
+        <div class="linha oculto" id="newProfileBox">
+          <label>New Channel / Drive Name<input id="newProfileName" placeholder="e.g. Work Drive or Study Vault"></label>
+          <div class="acoes" style="align-self:end">
+            <button class="prim btn-sm" id="btCreateProfile">Create &amp; Switch Drive</button>
+            <button class="sec btn-sm" id="btCancelNewProfile">Cancel</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- All Private Channels on Signed-in Telegram Account (Inspect & Login as Main) -->
+      <div class="cartao span-2">
+        <div class="row-between">
+          <h2>Private Channels on This Telegram Account</h2>
+          <div class="acoes">
+            <div class="mini-badges" id="opcoesCanalCounts"></div>
+            <button class="sec btn-sm" id="btCarregarCanaisOpcoes">↻ Refresh Channels</button>
+          </div>
+        </div>
+        <p class="dica">View all private channels created by TB Drive or existing on this Telegram account. Click <b>Login as Main</b> on any channel to switch your Main Drive and automatically restore its linked Backup Telegrams.</p>
+        <input id="filtroCanaisOpcoes" placeholder="Filter private channels..." autocomplete="off" style="margin-bottom:8px">
+        <div class="convs" id="listaCanaisOpcoes" style="max-height:240px">
+          <p class="vazio">Click "Refresh Channels" to load private channels from Telegram.</p>
+        </div>
+      </div>
+
+      <!-- Advanced & Sync & Logs -->
+      <div class="cartao span-2">
+        <details>
+          <summary>Advanced: Sync Existing Chats, Multi-Device, API Key &amp; Logs</summary>
+          <div class="adv-stack">
+            <div>
+              <h3>Sync Existing Telegram Chats</h3>
+              <p class="dica" id="syncStatus">Not synced yet.</p>
+              <div class="set-row">
+                <span class="set-label">Auto Sync</span>
+                <div class="set-right">
+                  <label class="switch" title="Sync selected chats on schedule"><input type="checkbox" id="optSyncAuto"><span class="track"></span></label>
+                </div>
+              </div>
+              <div class="linha" style="margin-top:8px;align-items:end">
+                <label>Schedule mode
+                  <select id="optSyncModo">
+                    <option value="intervalo">Every X minutes</option>
+                    <option value="horario">Daily at time</option>
+                  </select>
+                </label>
+                <label id="lblSyncIntervalo">Interval (minutes)<input id="optSyncIntervalo" type="number" min="5" max="1440" value="15"></label>
+                <label id="lblSyncHorario" class="oculto">Daily time<input id="optSyncHorario" type="time" value="03:00"></label>
+                <button class="sec btn-sm" id="btSalvarSyncSched">Save Schedule</button>
+              </div>
+              <div class="acoes" style="margin-top:8px">
+                <button class="sec btn-sm" id="btLoadConvs">Load Chats</button>
+                <button class="prim btn-sm" id="btSincronizar">Sync Selected Now</button>
+                <button class="sec btn-sm" id="btBuscar">Sync Other Devices Now</button>
+              </div>
+              <div class="convs oculto" id="listaConvWrap">
+                <div class="linha" style="margin-bottom:6px"><input id="filtroConv" placeholder="Filter chats..."><button class="sec btn-sm" id="btSalvarConv">Save Selection</button></div>
+                <div id="listaConv"></div>
+              </div>
+              <div id="syncPastasWrap" class="oculto" style="margin-top:10px">
+                <p class="dica" style="margin-bottom:6px">Folder Channels (folders removed from Drive can be restored here):</p>
+                <div class="convs" id="syncPastasList"></div>
+              </div>
+            </div>
+            <div>
+              <h3>Telegram API Key</h3>
+              <p class="dica" id="chaveStatus"></p>
+              <div class="linha">
+                <label>api_id<input id="apiId" inputmode="numeric" placeholder="1234567" autocomplete="off"></label>
+                <label>api_hash<input id="apiHash" type="password" placeholder="32 hex characters" autocomplete="off"></label>
+              </div>
+              <div class="acoes">
+                <button class="sec btn-sm" id="btSalvarChave">Save API Key</button>
+                <button class="sec btn-sm oculto" id="btLimparChave">Use Built-in Key</button>
+              </div>
+            </div>
+            <div>
+              <h3>System Log &amp; Data</h3>
+              <pre id="log" class="log"></pre>
+              <div class="acoes" style="margin-top:8px">
+                <button class="sec btn-sm" id="btDados">Open Data Folder</button>
+              </div>
+            </div>
+          </div>
+        </details>
+      </div>
+
+      <!-- Bottom Account & Logout Card -->
+      <div class="cartao span-2">
+        <div class="row-between">
+          <div>
+            <h2>Account &amp; Storage Maintenance</h2>
+            <p class="dica">Clear temporary cache to free space on C:, or log out to switch to another Telegram account.</p>
+          </div>
+          <div class="acoes">
+            <button class="sec btn-sm" id="btLimparCacheDisco">Clear Local Cache (Free Disk Space)</button>
+            <button class="perigo" id="btSair">Logout</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Media Viewer Modal (Instant Seek Video + Photo Lightbox) -->
+  <div id="mediaModal" class="modal oculto">
+    <div class="modal-backdrop" id="mediaBackdrop"></div>
+    <div class="modal-box">
+      <div class="modal-head">
+        <div>
+          <b id="modalTitle">Preview</b>
+          <small id="modalMeta"></small>
+        </div>
+        <div class="acoes">
+          <button class="sec btn-sm" id="btModalDownload">⬇ Download</button>
+          <button class="sec btn-sm" id="btModalOpenPc">Open on PC</button>
+          <button class="perigo btn-sm" id="btModalDelete">🗑 Delete</button>
+          <button class="sec btn-sm" id="btModalClose">✕ Close</button>
+        </div>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+    </div>
+  </div>
+
+  <!-- Installed App Picker Modal for Permanent Delete -->
+  <div id="appPickerModal" class="modal oculto">
+    <div class="modal-backdrop" id="appPickerBackdrop"></div>
+    <div class="modal-box" style="width:min(92vw,680px)">
+      <div class="modal-head">
+        <div>
+          <b>Select Installed Application or Shortcut</b>
+          <small>Choose an app folder or executable to add to the Permanent Delete list</small>
+        </div>
+        <button class="sec btn-sm" id="btAppPickerClose">✕ Close</button>
+      </div>
+      <div style="padding:12px 16px;display:flex;flex-direction:column;gap:10px;max-height:70vh">
+        <input id="appPickerSearch" placeholder="Search installed apps or shortcuts..." autocomplete="off">
+        <div id="appPickerList" class="convs" style="max-height:52vh"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Rename Dialog (Electron does not support window.prompt) -->
+  <div id="renameModal" class="modal oculto">
+    <div class="modal-backdrop" id="renameBackdrop"></div>
+    <div class="modal-box rename-box">
+      <div class="modal-head">
+        <div>
+          <b>Rename</b>
+          <small id="renameOldName"></small>
+        </div>
+        <button class="sec btn-sm" id="btRenameCancelTop">✕ Cancel</button>
+      </div>
+      <div class="rename-body">
+        <label>New name<input id="renameInput" type="text" autocomplete="off" spellcheck="false" placeholder="Enter new name"></label>
+        <div class="acoes">
+          <button class="prim btn-sm" id="btRenameOk">Save Name</button>
+          <button class="sec btn-sm" id="btRenameCancel">Cancel</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast oculto"></div>
+</main>
+
+<footer class="rodape">
+  <span>Developed by <b>Rubel</b> · TB Drive</span>
+  <span id="versaoApp">v1.0.1</span>
+</footer>
+<script type="module" src="app.js"></script>
+</body>
+</html>

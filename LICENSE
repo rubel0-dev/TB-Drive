@@ -1,0 +1,13 @@
+TB Drive — Software License
+Copyright (c) 2026 Rubel
+
+Permission is granted for personal and professional use of TB Drive.
+TB Drive is not affiliated with Telegram. Files remain in the user's own Telegram account(s),
+and the user is responsible for complying with Telegram's terms of service.
+The software is provided "as is", without warranty of any kind.
+
+Third-party components (each under its own license):
+  - rclone — MIT (vendor/LICENSE-rclone.txt)
+  - WinFsp — GPLv3 with FLOSS exception (vendor/LICENSE-winfsp.txt)
+  - GramJS — MIT
+  - Electron — MIT
