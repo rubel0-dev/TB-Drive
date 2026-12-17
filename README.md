@@ -8,8 +8,8 @@ TB Drive mounts your Telegram account as a native Windows disk drive (for exampl
 
 You can download and run the ready-to-use Windows application directly from the **[Releases](../../releases)** page (or via the direct download links below) without installing Node.js or building from source:
 
-- **[`TBDrive-Public-1.0.1-setup.exe`](https://github.com/qrpro900-jpg/tb-drive/releases/latest/download/TBDrive-Public-1.0.1-setup.exe)** — Standard Windows installer (automatically installs WinFsp when needed and supports Start with Windows background auto-mount).
-- **[`TBDrive-Public-1.0.1-portable.exe`](https://github.com/qrpro900-jpg/tb-drive/releases/latest/download/TBDrive-Public-1.0.1-portable.exe)** — Portable single-file executable (stores data in `TBDrive-dados/` beside the `.exe`; requires [WinFsp](https://winfsp.dev/rel/) installed for files over 50 MB).
+- **[`TBDrive-Public-1.0.1-setup.exe`](https://github.com/rubel0-dev/tb-drive/releases/latest/download/TBDrive-Public-1.0.1-setup.exe)** — Standard Windows installer (automatically installs WinFsp when needed and supports Start with Windows background auto-mount).
+- **[`TBDrive-Public-1.0.1-portable.exe`](https://github.com/rubel0-dev/tb-drive/releases/latest/download/TBDrive-Public-1.0.1-portable.exe)** — Portable single-file executable (stores data in `TBDrive-dados/` beside the `.exe`; requires [WinFsp](https://winfsp.dev/rel/) installed for files over 50 MB).
 
 On first launch, enter your own `api_id` and `api_hash` from [my.telegram.org/apps](https://my.telegram.org/apps), then sign in via QR code or phone number (+ 2FA).
 
