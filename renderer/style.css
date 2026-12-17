@@ -293,6 +293,13 @@ button:disabled { opacity: .5; cursor: wait; }
 .item .nome { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .item .barra { grid-column: 1 / -1; height: 4px; }
 .aviso { background: #ffc94d18; border: 1px solid #ffc94d55; color: var(--amarelo); border-radius: 10px; padding: 10px 12px; font-size: 12.5px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.update-banner { background: linear-gradient(135deg, #2aabee1a, #36d97e14); border: 1px solid var(--azul); border-radius: 12px; padding: 11px 14px; display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap; }
+.update-info { flex: 1; min-width: 220px; display: flex; flex-direction: column; gap: 6px; }
+.update-text { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.update-text b { font-size: 13.5px; color: var(--texto); }
+.update-text small { font-size: 12px; color: var(--suave); }
+.update-bar { height: 6px; background: var(--borda); border-radius: 99px; overflow: hidden; }
+.update-bar > i { display: block; height: 100%; width: 0%; background: var(--azul); transition: width .15s ease; }
 .erro-inline { margin: 0; color: var(--rosa); background: #ff5c7a1a; border: 1px solid #ff5c7a55; border-radius: 9px; padding: 9px 12px; font-size: 13px; }
 .caminho { font-family: Consolas, monospace; color: var(--texto); background: var(--fundo); border: 1px solid var(--borda); border-radius: 8px; padding: 7px 10px; }
 .toast { position: fixed; right: 20px; bottom: 42px; max-width: 420px; background: var(--painel2); border: 1px solid var(--azul); border-radius: 11px; padding: 11px 15px; box-shadow: var(--sombra); z-index: 99; }

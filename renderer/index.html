@@ -26,6 +26,24 @@
 </header>
 
 <main>
+  <!-- App Update Notification Banner (auto-checked against GitHub Releases) -->
+  <div id="updateBanner" class="update-banner oculto">
+    <div class="update-info">
+      <div class="update-text">
+        <b id="updateTitle">Update available</b>
+        <small id="updateSub"></small>
+      </div>
+      <div id="updateBar" class="barra update-bar oculto"><i id="updateBarFill"></i></div>
+    </div>
+    <div class="acoes">
+      <button class="prim btn-sm" id="btUpdateDownload">Download &amp; Install</button>
+      <button class="prim btn-sm oculto" id="btUpdateInstall">Install &amp; Restart</button>
+      <button class="sec btn-sm oculto" id="btUpdateFolder">Show File</button>
+      <button class="sec btn-sm" id="btUpdateNotes">Release Notes</button>
+      <button class="sec btn-sm" id="btUpdateDismiss">Later</button>
+    </div>
+  </div>
+
   <!-- Login: Single-page Step 1 (API Key + Direct Link) -> Step 2 (QR Code / Phone) -->
   <section id="telaLogin" class="tela oculto">
     <h1>Sign in to <span class="neon">TB Drive</span></h1>
@@ -599,6 +617,16 @@
 
       <!-- Bottom Account & Logout Card -->
       <div class="cartao span-2">
+        <div class="set-row" style="padding-top:0;margin-bottom:10px">
+          <div>
+            <h2>App Updates</h2>
+            <p class="dica" id="updateSettingsStatus">Automatic check via GitHub Releases.</p>
+          </div>
+          <div class="acoes">
+            <button class="prim btn-sm oculto" id="btSettingsUpdateNow">Download Update</button>
+            <button class="sec btn-sm" id="btCheckUpdate">Check for Updates</button>
+          </div>
+        </div>
         <div class="row-between">
           <div>
             <h2>Account &amp; Storage Maintenance</h2>
@@ -677,7 +705,7 @@
 
 <footer class="rodape">
   <span>Developed by <b>Rubel</b> · TB Drive</span>
-  <span id="versaoApp">v1.0.1</span>
+  <span id="versaoApp">v1.0.2</span>
 </footer>
 <script type="module" src="app.js"></script>
 </body>

@@ -80,5 +80,12 @@ contextBridge.exposeInMainWorld('api', {
   inspecionarCaminhosApagar: call('inspecionarCaminhosApagar'),
   listarAppsInstalados: call('listarAppsInstalados'),
   apagarPermanente: call('apagarPermanente'),
+  appUpdateState: call('appUpdateState'),
+  appUpdateCheck: call('appUpdateCheck'),
+  appUpdateDownload: call('appUpdateDownload'),
+  appUpdateInstall: call('appUpdateInstall'),
+  appUpdateDismiss: call('appUpdateDismiss'),
+  appUpdateOpenFolder: call('appUpdateOpenFolder'),
   aoMudarEstado: (fn) => ipcRenderer.on('estado', (_e, s) => fn(s)),
+  aoAppUpdate: (fn) => ipcRenderer.on('appUpdate', (_e, u) => fn(u)),
 });

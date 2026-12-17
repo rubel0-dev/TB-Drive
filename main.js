@@ -9,6 +9,7 @@ const { validarChave } = require('./src/telegram');
 const { getCountries, getCountryCallingCode } = require('libphonenumber-js');
 const { spawn, execFile } = require('child_process');
 const { winfspInstalled } = require('./src/mount');
+const { AppUpdater } = require('./src/updater');
 
 // The public build ships without an app key, so it keeps its own data folder: it can sit next
 // to the personal build without sharing settings, login or index. This must run BEFORE the
@@ -287,6 +288,8 @@ function syncAutoStart(enabled) {
 let win = null;
 let tray = null;
 let engine = null;
+let updater = null;
+let updateCheckTimer = null;
 let quitting = false;
 let config = {};
 let pendingRemount = false;
@@ -405,6 +408,7 @@ async function quitApp() {
   }
   quitting = true;
   clearMountRetry();
+  if (updateCheckTimer) { clearInterval(updateCheckTimer); updateCheckTimer = null; }
   try { await engine.shutdown(); } catch {}
   app.quit();
 }
@@ -465,6 +469,16 @@ app.whenReady().then(async () => {
     await engine.resume();
   } catch (e) { engine.log('Did not reconnect:', e.message); }
   engine.refreshLetters();
+
+  // Check GitHub Releases automatically for new versions (non-blocking)
+  updater = new AppUpdater({
+    currentVersion: app.getVersion(),
+    isPortable: !!portableDir,
+    downloadDir: portableDir || path.join(os.tmpdir(), 'tb-drive-updates'),
+    onChange: (st) => send('appUpdate', st),
+  });
+  setTimeout(() => { if (!quitting && updater) updater.check({ silent: true }).catch(() => {}); }, 4000);
+  updateCheckTimer = setInterval(() => { if (!quitting && updater) updater.check({ silent: true }).catch(() => {}); }, 12 * 60 * 60 * 1000);
 });
 
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } });
@@ -606,8 +620,47 @@ ipcMain.handle('abrirArquivo', wrap((itemPath) => {
   return shell.openPath(winPath);
 }));
 ipcMain.handle('abrirUrl', wrap((url) => {
-  if (!/^https:\/\/my\.telegram\.org\b/i.test(String(url || ''))) throw new Error('Unsupported URL.');
+  if (!/^https:\/\/(my\.telegram\.org|github\.com\/rubel0-dev\/TB-Drive)\b/i.test(String(url || ''))) throw new Error('Unsupported URL.');
   return shell.openExternal(String(url));
+}));
+ipcMain.handle('appUpdateState', wrap(() => (updater ? updater.getState() : null)));
+ipcMain.handle('appUpdateCheck', wrap(() => (updater ? updater.check({ silent: false }) : null)));
+ipcMain.handle('appUpdateDownload', wrap(() => (updater ? updater.download() : null)));
+ipcMain.handle('appUpdateDismiss', wrap(() => (updater ? updater.dismiss() : null)));
+ipcMain.handle('appUpdateOpenFolder', wrap(() => {
+  const p = updater && updater.getState().downloadedPath;
+  if (!p || !fs.existsSync(p)) throw new Error('Downloaded installer not found.');
+  shell.showItemInFolder(p);
+  return true;
+}));
+ipcMain.handle('appUpdateInstall', wrap(async () => {
+  const st = updater && updater.getState();
+  const exePath = st && st.downloadedPath;
+  if (!exePath || !fs.existsSync(exePath)) throw new Error('Downloaded update file not found. Download it first.');
+  const busy = engine && engine.server && [...engine.server.active.values()].some((a) => a.type === 'enviando' || a.type === 'recebendo');
+  if (busy) {
+    const r = await dialog.showMessageBox(win, {
+      type: 'warning',
+      buttons: ['Wait', 'Install anyway'],
+      defaultId: 0,
+      cancelId: 0,
+      title: 'Transfer in progress',
+      message: 'Files are currently transferring. Installing the update now will close TB Drive and interrupt active transfers.',
+    });
+    if (r.response === 0) return { started: false, waiting: true };
+  }
+  quitting = true;
+  clearMountRetry();
+  if (updateCheckTimer) { clearInterval(updateCheckTimer); updateCheckTimer = null; }
+  try { if (engine && engine.index) engine.index.saveNow(); } catch {}
+  try { saveConfig(config); } catch {}
+  try { await engine.shutdown(); } catch {}
+  // Release single-instance lock before launching a new portable/installed instance so it opens immediately.
+  try { app.releaseSingleInstanceLock(); } catch {}
+  const child = spawn(exePath, [], { detached: true, stdio: 'ignore' });
+  child.unref();
+  setTimeout(() => app.exit(0), 250);
+  return { started: true, path: exePath };
 }));
 ipcMain.handle('setTheme', wrap((theme) => engine.setTheme(theme)));
 ipcMain.handle('trocarContaPrincipal', wrap(() => engine.switchMainAccount()));

@@ -1769,4 +1769,87 @@ $('appPickerBackdrop').onclick = () => $('appPickerModal').classList.add('oculto
 api.aoMudarEstado(render);
 chamar(null, 'estado').then((s) => s && render(s));
 
+let appUpdateInfo = null;
+function renderUpdate(u) {
+  if (!u) return;
+  appUpdateInfo = u;
+
+  // Settings row status
+  const statusEl = $('updateSettingsStatus');
+  const btSettingsNow = $('btSettingsUpdateNow');
+  if (statusEl) {
+    if (u.status === 'checking') statusEl.textContent = 'Checking GitHub Releases for updates...';
+    else if (u.status === 'up-to-date') statusEl.textContent = `You are on the latest version (v${u.currentVersion}).`;
+    else if (u.status === 'available') statusEl.textContent = `New version v${u.latestVersion} is available (current: v${u.currentVersion}).`;
+    else if (u.status === 'downloading') statusEl.textContent = `Downloading v${u.latestVersion}... ${u.percent || 0}% (${fmt(u.downloadedBytes)} / ${fmt(u.totalBytes)})`;
+    else if (u.status === 'ready') statusEl.textContent = `Update v${u.latestVersion} is downloaded and ready to install.`;
+    else if (u.status === 'error') statusEl.textContent = `Update check failed: ${u.error || 'Unknown error'}`;
+    else statusEl.textContent = `Current version: v${u.currentVersion}. Checks GitHub Releases automatically.`;
+  }
+  if (btSettingsNow) {
+    const showSettingsBtn = u.status === 'available' || u.status === 'ready';
+    btSettingsNow.classList.toggle('oculto', !showSettingsBtn);
+    btSettingsNow.textContent = u.status === 'ready' ? `Install v${u.latestVersion}` : `Download v${u.latestVersion}`;
+  }
+
+  // Top notification banner
+  const banner = $('updateBanner');
+  if (!banner) return;
+  const dismissed = u.dismissedVersion && u.dismissedVersion === u.latestVersion && u.status === 'available';
+  const showBanner = !dismissed && (u.status === 'available' || u.status === 'downloading' || u.status === 'ready');
+  banner.classList.toggle('oculto', !showBanner);
+  if (!showBanner) return;
+
+  const isDl = u.status === 'downloading';
+  const isReady = u.status === 'ready';
+  $('updateTitle').textContent = isReady
+    ? `TB Drive v${u.latestVersion} ready to install`
+    : (isDl ? `Downloading TB Drive v${u.latestVersion}...` : `New update available: v${u.latestVersion}`);
+
+  const sizeTxt = u.totalBytes ? ` · ${fmt(u.totalBytes)}` : '';
+  $('updateSub').textContent = isReady
+    ? `${u.assetName || 'Installer'} downloaded. Click Install & Restart to finish updating.`
+    : (isDl
+      ? `${u.percent || 0}% (${fmt(u.downloadedBytes)}${u.totalBytes ? ' / ' + fmt(u.totalBytes) : ''})`
+      : `You are on v${u.currentVersion}${sizeTxt}`);
+
+  $('updateBar').classList.toggle('oculto', !isDl && !isReady);
+  $('updateBarFill').style.width = `${isReady ? 100 : (u.percent || 0)}%`;
+
+  $('btUpdateDownload').classList.toggle('oculto', isDl || isReady);
+  $('btUpdateInstall').classList.toggle('oculto', !isReady);
+  $('btUpdateFolder').classList.toggle('oculto', !isReady);
+  $('btUpdateDismiss').classList.toggle('oculto', isDl);
+}
+
+async function startDownloadAndInstall(btn) {
+  const st = await chamar(btn, 'appUpdateDownload');
+  if (!st || st.status !== 'ready') return;
+  toast(`Downloaded v${st.latestVersion}. Launching installer...`);
+  await chamar($('btUpdateInstall'), 'appUpdateInstall');
+}
+
+$('btUpdateDownload').onclick = () => startDownloadAndInstall($('btUpdateDownload'));
+$('btUpdateInstall').onclick = () => chamar($('btUpdateInstall'), 'appUpdateInstall');
+$('btUpdateFolder').onclick = () => chamar($('btUpdateFolder'), 'appUpdateOpenFolder');
+$('btUpdateNotes').onclick = () => {
+  const url = (appUpdateInfo && appUpdateInfo.releaseUrl) || 'https://github.com/rubel0-dev/TB-Drive/releases';
+  chamar(null, 'abrirUrl', url);
+};
+$('btUpdateDismiss').onclick = () => chamar(null, 'appUpdateDismiss');
+$('btCheckUpdate').onclick = async () => {
+  const st = await chamar($('btCheckUpdate'), 'appUpdateCheck');
+  if (!st) return;
+  renderUpdate(st);
+  if (st.status === 'up-to-date') toast(`TB Drive v${st.currentVersion} is up to date!`);
+  else if (st.status === 'available') toast(`New version v${st.latestVersion} found!`);
+};
+$('btSettingsUpdateNow').onclick = () => {
+  if (appUpdateInfo && appUpdateInfo.status === 'ready') chamar($('btSettingsUpdateNow'), 'appUpdateInstall');
+  else startDownloadAndInstall($('btSettingsUpdateNow'));
+};
+
+if (api.aoAppUpdate) api.aoAppUpdate(renderUpdate);
+if (api.appUpdateState) chamar(null, 'appUpdateState').then((u) => u && renderUpdate(u));
+
 export { render, salvarChave };

@@ -15,6 +15,7 @@ const canais = [
   'setControleUpload', 'recuperarCanalPrincipal', 'recuperarCanalBackup',
   'criarPerfilDrive', 'trocarPerfilDrive', 'excluirPerfilDrive', 'escolherEEnviarArquivos', 'enviarCaminhos', 'baixarArquivo',
   'escolherParaApagar', 'inspecionarCaminhosApagar', 'listarAppsInstalados', 'apagarPermanente',
+  'appUpdateState', 'appUpdateCheck', 'appUpdateDownload', 'appUpdateInstall', 'appUpdateDismiss', 'appUpdateOpenFolder',
 ];
 
 let estadoAtual = {
@@ -34,6 +35,7 @@ api.estado = async () => { chamadas.push({ canal: 'estado', args: [] }); return 
 api.__setEstado = (s) => { estadoAtual = s; };
 api.__setResposta = (canal, r) => { respostas[canal] = r; };
 api.aoMudarEstado = () => {};
+api.aoAppUpdate = () => {};
 api.aoErro = () => {};
 
 contextBridge.exposeInMainWorld('api', api);
