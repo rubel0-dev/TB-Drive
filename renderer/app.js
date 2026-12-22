@@ -288,7 +288,7 @@ function abortActiveVideoThumbs() {
 
 function pumpVideoThumbs() {
   if (currentModalPath) return; // prioritize modal playback bandwidth
-  while (videoThumbActive < 2 && videoThumbQueue.length) {
+  while (videoThumbActive < 4 && videoThumbQueue.length) {
     const job = videoThumbQueue.shift();
     if (!job.imgEl.isConnected) { videoThumbQueued.delete(job.key); continue; }
     videoThumbActive++;
@@ -464,7 +464,7 @@ async function carregarMedia(force = true) {
   if (!list.length) { grid.innerHTML = '<p class="vazio">No photos or videos match this filter.</p>'; return; }
   grid.innerHTML = '';
 
-  // Scroll-ahead IntersectionObserver: preloads thumbnails 600px before they scroll into view
+  // Scroll-ahead IntersectionObserver: preloads thumbnails well before they scroll into view
   mediaObserver = new IntersectionObserver((entries) => {
     for (const ent of entries) {
       if (ent.isIntersecting) {
@@ -472,7 +472,7 @@ async function carregarMedia(force = true) {
         mediaObserver.unobserve(ent.target);
       }
     }
-  }, { rootMargin: '600px 0px' });
+  }, { rootMargin: '1400px 0px' });
 
   let rendered = 0;
   const BATCH = 80;
@@ -484,13 +484,20 @@ async function carregarMedia(force = true) {
     if (sentinel.parentNode) sentinel.remove();
     const slice = list.slice(rendered, rendered + BATCH);
     const frag = document.createDocumentFragment();
+    const addedCards = [];
     for (const it of slice) {
       const card = createMediaCard(it);
       frag.appendChild(card);
       mediaObserver.observe(card);
+      addedCards.push(card);
     }
     grid.appendChild(frag);
     rendered += slice.length;
+    setTimeout(() => {
+      for (const c of addedCards) {
+        if (c.isConnected && c._loadThumbNow) c._loadThumbNow();
+      }
+    }, 150);
     if (rendered < list.length) {
       grid.appendChild(sentinel);
       if (mediaLoadMoreObserver) mediaLoadMoreObserver.observe(sentinel);
@@ -499,7 +506,7 @@ async function carregarMedia(force = true) {
 
   mediaLoadMoreObserver = new IntersectionObserver((entries) => {
     if (entries.some((e) => e.isIntersecting)) appendBatch();
-  }, { rootMargin: '700px 0px' });
+  }, { rootMargin: '1600px 0px' });
 
   appendBatch();
 }

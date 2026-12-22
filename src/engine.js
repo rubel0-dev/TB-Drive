@@ -101,8 +101,8 @@ class Engine {
         this.onNeedRemount();
       }
     };
-    this.miniaturas = new Miniaturas({ dir: dataDir, index: this.index, letra: () => (this.mounter.mode === 'rclone' ? this.mounter.letter : null), log: this.log, onChange: () => this._emit() });
     this.thumbs = new ThumbCache(path.join(dataDir, 'thumbs'));
+    this.miniaturas = new Miniaturas({ dir: dataDir, index: this.index, letra: () => (this.mounter.mode === 'rclone' ? this.mounter.letter : null), thumbPathOf: (n) => this.thumbs.filePath(n), log: this.log, onChange: () => this._emit() });
     // Persistent playback chunks are part of the optional disk-cache mode only.
     // In direct mode, Telegram streams into the bounded in-memory chunk cache.
     this.streamCache = this.config.modoEnvio === 'cache'
@@ -2497,8 +2497,33 @@ class Engine {
         if (/\.(mp4|mov|m4v|3gp|mkv|webm|avi|wmv|jpe?g|png|webp)$/i.test(n.path)) media.push(n);
       }
       media.sort((a, b) => (b.mtime || 0) - (a.mtime || 0));
-      if (media.length) this.tg.preaquecer(media.slice(0, 200));
+      if (media.length) {
+        this.tg.preaquecer(media.slice(0, 500));
+        this._warmPhotoThumbs(media.slice(0, 300)).catch(() => {});
+      }
     } catch {}
+  }
+
+  async _warmPhotoThumbs(mediaList) {
+    if (this._warmingPhotoThumbs) return;
+    this._warmingPhotoThumbs = true;
+    try {
+      const photos = mediaList.filter((n) => /\.(jpe?g|png|webp|gif|bmp)$/i.test(n.path));
+      let idx = 0;
+      const worker = async () => {
+        while (idx < photos.length && this.config.miniaturas === true) {
+          const n = photos[idx++];
+          if (!n || this.isPathLocked(n.path)) continue;
+          try {
+            const exists = await this.thumbs.read(n);
+            if (!exists) await this.getThumb(n);
+          } catch {}
+        }
+      };
+      await Promise.all([worker(), worker()]);
+    } finally {
+      this._warmingPhotoThumbs = false;
+    }
   }
 
   /** Liga/desliga o pré-carregamento de ícones e miniaturas. */
