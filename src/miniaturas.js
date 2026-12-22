@@ -13,8 +13,8 @@ const path = require('path');
 const os = require('os');
 
 const EXT = /\.(jpe?g|png|gif|webp|bmp|heic|tiff?|mp4|mkv|mov|avi|wmv|webm|m4v|3gp|mp3|m4a|flac|wma|pdf|docx|xlsx|pptx|exe|epub|psd|svg)$/i;
-const LOTE = 40;
-const SEM_RESPOSTA = 20 * 1000; // arquivo travado: pula
+const LOTE = 60;
+const SEM_RESPOSTA = 15 * 1000; // skip stuck file quickly
 const VALIDADE = 30 * 24 * 3600 * 1000; // refaz depois de 30 dias (o Windows pode ter limpado o cache dele)
 
 // Só ASCII (o PowerShell 5.1 lê .ps1 sem BOM como ANSI).
@@ -174,7 +174,7 @@ class Miniaturas {
       marcar(i);
       this._matar();
       // um processo preso numa leitura da unidade pode demorar a sair: segue a vida depois de 30 s
-      setTimeout(() => acordar && acordar(), 30000);
+      setTimeout(() => acordar && acordar(), 3000);
     }, 10000);
     proc.on('error', () => {});
     await new Promise((r) => { acordar = r; proc.on('exit', r); });
@@ -183,7 +183,7 @@ class Miniaturas {
     this.atual = null;
     this._salvar();
     this.onChange();
-    if (this.ativo && this.letra()) { clearTimeout(this._t2); this._t2 = setTimeout(() => this._ciclo(), 1500); }
+    if (this.ativo && this.letra()) { clearTimeout(this._t2); this._t2 = setTimeout(() => this._ciclo(), 400); }
   }
 
   _salvar() {

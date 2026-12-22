@@ -2442,6 +2442,7 @@ class Engine {
     const r = await this.mounter.mount({ letter: this.config.letter || 'T', port: this.server.port, token: this.token, label: 'TB Drive', cacheSizeGB: this.config.cacheSizeGB || DEFAULT_CACHE_GB, comCache: this.config.modoEnvio === 'cache' });
     this.status = 'montado';
     if (r.mode === 'rclone' && this.config.miniaturas === true) this.miniaturas.iniciar();
+    if (this.config.miniaturas === true) this._warmMediaPreviews();
     this._limparDisco(r.mode === 'rclone' && this.config.modoEnvio === 'cache');
     this.log(`Drive ${r.letter}: mounted (${r.mode === 'rclone' ? 'full mode' : 'native mode'}).`);
     this._emit();
@@ -2486,12 +2487,29 @@ class Engine {
     this._emit();
   }
 
+  _warmMediaPreviews() {
+    if (!this.tg || !this.tg.previas) return;
+    try {
+      const media = [];
+      for (const n of this.index.nodes.values()) {
+        if (n.type !== 'file' || !n.size || !n.parts || !n.parts.length) continue;
+        if (this.isPathLocked(n.path)) continue;
+        if (/\.(mp4|mov|m4v|3gp|mkv|webm|avi|wmv|jpe?g|png|webp)$/i.test(n.path)) media.push(n);
+      }
+      media.sort((a, b) => (b.mtime || 0) - (a.mtime || 0));
+      if (media.length) this.tg.preaquecer(media.slice(0, 200));
+    } catch {}
+  }
+
   /** Liga/desliga o pré-carregamento de ícones e miniaturas. */
   setMiniaturas(ligado) {
     this.config.miniaturas = !!ligado;
     this.saveConfig(this.config);
     if (!ligado) this.miniaturas.parar();
-    else if (this.mounter.mode === 'rclone') this.miniaturas.iniciar(2000);
+    else {
+      if (this.mounter.mode === 'rclone') this.miniaturas.iniciar(2000);
+      this._warmMediaPreviews();
+    }
     this._emit();
   }
 
