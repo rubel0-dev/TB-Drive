@@ -214,7 +214,7 @@ button:disabled { opacity: .5; cursor: wait; }
 
 .table-card { padding: 0; overflow-x: hidden; overflow-y: hidden; min-width: 0; }
 .file-list { display: flex; flex-direction: column; min-width: 0; width: 100%; max-width: 100%; }
-.file-row { display: grid; grid-template-columns: 28px minmax(0, 1fr) 88px 132px 76px 320px; gap: 8px; align-items: center; padding: 9px 12px; border-bottom: 1px solid var(--borda); font-size: 13px; min-width: 0; width: 100%; max-width: 100%; overflow: hidden; }
+.file-row { display: grid; grid-template-columns: 28px minmax(0, 1fr) 88px 132px 76px 340px; gap: 8px; align-items: center; padding: 9px 12px; border-bottom: 1px solid var(--borda); font-size: 13px; min-width: 0; width: 100%; max-width: 100%; overflow: hidden; }
 .file-row > * { min-width: 0; }
 .file-row > div:not(.acoes) { min-width: 0; overflow: hidden; }
 .file-row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -225,7 +225,7 @@ button:disabled { opacity: .5; cursor: wait; }
 .file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; display: block; }
 .file-row.folder-row { cursor: pointer; }
 .file-sub { font-size: 11px; color: var(--suave); display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.file-row .acoes { display: flex; gap: 6px; align-items: center; justify-content: flex-end; flex-wrap: nowrap; min-width: 0; max-width: 100%; }
+.file-row .acoes { display: flex; gap: 6px; align-items: center; justify-content: flex-end; flex-wrap: wrap; min-width: 0; max-width: 100%; }
 .file-row .acoes button { width: auto; min-width: 32px; height: 30px; padding: 0 8px; margin: 0; display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; flex-shrink: 0; font-size: 12px; line-height: 1; border-radius: 8px; }
 .breadcrumb { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 12.5px; color: var(--suave); }
 .breadcrumb button { background: var(--painel); border: 1px solid var(--borda); color: var(--texto); border-radius: 7px; padding: 4px 10px; font: 600 12px inherit; cursor: pointer; }

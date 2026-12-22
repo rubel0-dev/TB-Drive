@@ -865,7 +865,23 @@ async function carregarArquivos(force = true) {
             carregarArquivos(true);
           }
         };
-        acts.appendChild(bUnl);
+        const bChgPin = document.createElement('button');
+        bChgPin.className = 'sec btn-sm'; bChgPin.textContent = '🔑 PIN';
+        bChgPin.title = 'Change folder PIN';
+        bChgPin.onclick = async (e) => {
+          e.stopPropagation();
+          const res = await askFolderPin('change', it.path);
+          if (res && await chamar(bChgPin, 'changeFolderPin', it.path, res.oldPin, res.newPin)) { toast('Folder PIN changed!'); }
+        };
+        const bRemPin = document.createElement('button');
+        bRemPin.className = 'sec btn-sm'; bRemPin.textContent = '✕ Remove';
+        bRemPin.title = 'Remove PIN lock';
+        bRemPin.onclick = async (e) => {
+          e.stopPropagation();
+          const pin = await askFolderPin('remove', it.path);
+          if (pin && await chamar(bRemPin, 'removeFolderLock', it.path, pin)) { toast('Folder PIN removed.'); carregarArquivos(true); }
+        };
+        acts.append(bUnl, bChgPin, bRemPin);
       } else if (it.hasLock) {
         const bReLock = document.createElement('button');
         bReLock.className = 'sec btn-sm'; bReLock.textContent = '🔒 Lock';
@@ -883,7 +899,7 @@ async function carregarArquivos(force = true) {
           if (res && await chamar(bChgPin, 'changeFolderPin', it.path, res.oldPin, res.newPin)) { toast('Folder PIN changed!'); }
         };
         const bRemPin = document.createElement('button');
-        bRemPin.className = 'sec btn-sm'; bRemPin.textContent = '🔓 Remove';
+        bRemPin.className = 'sec btn-sm'; bRemPin.textContent = '✕ Remove';
         bRemPin.title = 'Remove PIN lock';
         bRemPin.onclick = async (e) => {
           e.stopPropagation();

@@ -168,10 +168,7 @@ class DriveServer {
     xml += this._propXml(node);
     if (depth > 0 && node.type === 'dir') {
       if (this.ganchos.isLocked && this.ganchos.isLocked(p)) {
-        if (this.ganchos.onLockedAccess) { try { this.ganchos.onLockedAccess(p); } catch {} }
-        const noticePath = (p === '/' ? '' : p) + '/' + LOCKED_NOTICE_NAME;
-        const noticeNode = { path: noticePath, type: 'file', size: LOCKED_NOTICE_BUF.length, mtime: node.mtime || Date.now(), ctime: node.ctime || Date.now(), parts: [] };
-        xml += this._propXml(noticeNode);
+        // Locked folders appear empty over WebDAV without triggering unsolicited PIN popups
       } else {
         const filhos = this.index.list(p);
         for (const c of filhos) xml += this._propXml(c);
@@ -227,13 +224,8 @@ class DriveServer {
   }
 
   async _get(req, res, p, u) {
-    if (baseOf(p) === LOCKED_NOTICE_NAME && this.ganchos.isLocked && this.ganchos.isLocked(parentOf(p))) {
-      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Length': LOCKED_NOTICE_BUF.length });
-      return res.end(req.method === 'HEAD' ? undefined : LOCKED_NOTICE_BUF);
-    }
     if (this.ganchos.isLocked && this.ganchos.isLocked(p)) {
-      if (this.ganchos.onLockedAccess) { try { this.ganchos.onLockedAccess(p); } catch {} }
-      res.writeHead(403); return res.end('Folder is locked. Enter PIN in TB Drive.');
+      res.writeHead(403); return res.end('Folder is locked. Unlock it in TB Drive.');
     }
     const node = this.index.get(p);
     if (!node) { res.writeHead(404); return res.end(); }

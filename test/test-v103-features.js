@@ -120,12 +120,12 @@ function req(port, method, urlPath, headers = {}, body = null) {
     assert.ok(secretItem && secretItem.locked === true && secretItem.hasLock === true);
     assert.strictEqual(eng.listarItens({ kind: 'files', dir: '/Secret' }).length, 0);
 
-    // WebDAV PROPFIND on locked folder returns notice file & triggers prompt
+    // WebDAV PROPFIND on locked folder hides real files and does not trigger unsolicited popups
     const pf = await req(port, 'PROPFIND', '/Secret/', { ...auth, Depth: '1' });
     assert.strictEqual(pf.status, 207);
-    assert.ok(pf.body.includes('Locked - Enter PIN in TB Drive.txt'), 'PROPFIND should show lock notice');
+    assert.ok(!pf.body.includes('.txt'), 'PROPFIND should not inject a virtual txt file');
     assert.ok(!pf.body.includes('photo.jpg'), 'PROPFIND must hide real files when locked');
-    assert.strictEqual(promptPath, '/Secret', 'Accessing locked folder should trigger PIN prompt');
+    assert.strictEqual(promptPath, null, 'WebDAV PROPFIND must not trigger unsolicited PIN popup');
 
     // WebDAV GET/PUT/DELETE inside locked folder must return 403
     assert.strictEqual((await req(port, 'GET', '/Secret/photo.jpg', auth)).status, 403);

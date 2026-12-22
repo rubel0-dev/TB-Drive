@@ -446,16 +446,6 @@ app.whenReady().then(async () => {
   // depois de qualquer login (QR, telefone ou reconexão) monta a unidade sozinho
   engine.onLoggedIn = () => { if (config.autoMount !== false) doMountWithRetry(config.letter); };
   engine.onNeedRemount = () => { if (!quitting && config.autoMount !== false) doMountWithRetry(config.letter); };
-  engine.onLockedFolderAccess = (folderPath) => {
-    if (win) {
-      if (win.isMinimized()) win.restore();
-      win.setAlwaysOnTop(true);
-      win.show();
-      win.focus();
-      win.setAlwaysOnTop(false);
-      send('folder-lock-prompt', folderPath);
-    }
-  };
   createWindow();
   tray = new Tray(nativeImage.createFromPath(iconPath));
   tray.on('click', () => { win.show(); win.focus(); });
