@@ -540,7 +540,13 @@ class TelegramStorage {
           }
           evenBufs.clear();
           const partKey = tg._chavePrev({ msgId: msg.id, chat: ref2 });
-          for (const [offset, bytes] of cachedChunks) tg._memPut(`${partKey}@${offset}`, bytes);
+          const lastOff = recebido > 0 ? Math.floor((recebido - 1) / CHUNK) * CHUNK : 0;
+          for (const [offset, bytes] of cachedChunks) {
+            tg._memPut(`${partKey}@${offset}`, bytes);
+            if (tg.previas && (offset <= 3 * CHUNK || offset >= Math.max(0, lastOff - CHUNK))) {
+              tg.previas.gravar(partKey, offset, bytes).catch(() => {});
+            }
+          }
           if (sc) {
             await Promise.all(scWrites);
             sc.alias(partKey, scKey);
@@ -720,12 +726,15 @@ class TelegramStorage {
     return (ref ? `${ref.type}${ref.id || ''}` : 'tdc') + ':' + id + (part && part.thumb ? ':' + part.thumb : '');
   }
 
-  /** O 1º trecho de todo arquivo e o último (se o tamanho é conhecido) ficam guardados em disco. */
+  /** First 4 MB (headers + video keyframe) and last 2 MB (MP4 MOOV index) stay cached on disk. */
   _cacheavel(part, offset) {
     if (!this.previas) return false;
-    if (offset === 0) return true;
+    if (offset <= 3 * CHUNK) return true;
     const size = typeof part === 'object' ? part.size : 0;
-    if (size && offset === Math.floor((size - 1) / CHUNK) * CHUNK) return true;
+    if (size) {
+      const lastOff = Math.floor((size - 1) / CHUNK) * CHUNK;
+      if (offset >= Math.max(0, lastOff - CHUNK)) return true;
+    }
     const r = this._regioes.get(this._chavePrev(part));
     return !!r && r.has(offset);
   }
@@ -809,9 +818,11 @@ class TelegramStorage {
     const RE = /\.(jpe?g|png|gif|webp|bmp|heic|tiff?|mp4|mkv|mov|avi|wmv|webm|m4v|3gp|mp3|m4a|flac|wav|ogg|opus|pdf|docx?|xlsx?|pptx?|exe|dll|epub|psd|zip|apk)$/i;
     const FIM = /\.(mp4|mov|m4v|3gp|mkv|webm|avi|pdf|docx|xlsx|pptx|epub|zip|apk)$/i; // índice/sumário no fim do arquivo
     const novos = [];
+    const VID = /\.(mp4|mov|m4v|3gp|mkv|webm|avi|wmv)$/i;
     for (const f of arquivos.slice(0, 300)) {
       if (!RE.test(f.path) || !f.parts || !f.parts.length) continue;
       const pts = [{ part: f.parts[0], o: 0 }];
+      if (VID.test(f.path) && f.parts[0].size > CHUNK) pts.push({ part: f.parts[0], o: CHUNK });
       const ult = f.parts[f.parts.length - 1];
       if (FIM.test(f.path) && ult.size > CHUNK) pts.push({ part: ult, o: Math.floor((ult.size - 1) / CHUNK) * CHUNK });
       for (const x of pts) {
@@ -849,7 +860,7 @@ class TelegramStorage {
   }
 
   _rodarFila() {
-    while (this._trabalhando < 3 && this._filaPrev.length) {
+    while (this._trabalhando < 6 && this._filaPrev.length) {
       const x = this._filaPrev.shift();
       this._trabalhando++;
       (async () => {

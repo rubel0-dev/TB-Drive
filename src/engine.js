@@ -6,7 +6,7 @@ const crypto = require('crypto');
 const { IndexStore } = require('./index-store');
 const { TelegramStorage } = require('./telegram');
 const { DriveServer, PART_SIZE } = require('./webdav');
-const { Mounter, winfspInstalled, freeLetters, limparCacheAntigo } = require('./mount');
+const { Mounter, winfspInstalled, freeLetters, limparCacheAntigo, notifyShellRefresh } = require('./mount');
 const { lerChaveEmbutida } = require('./chave-api');
 const QRCode = require('qrcode');
 const { importarConversas, mesclarIndices, migrarCategorias, reconciliarMensagensPrincipal, categoria } = require('./sync');
@@ -28,7 +28,9 @@ function normalizaTelefone(p) {
 const comTempo = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timed out')), ms))]);
 
 const DEFAULT_CACHE_GB = 5;
-const STORAGE_POLICY_VERSION = 2;
+const DEFAULT_PREVIAS_MB = 2048; // 2 GB bounded preview cache ON by default for instant thumbnails
+const STORAGE_POLICY_VERSION = 5;
+const PREFERRED_WEBDAV_PORT = 48731;
 
 class Engine {
   /**
@@ -48,10 +50,12 @@ class Engine {
     // Keep all drive data in Telegram only: no local full cache, no preview chunks, no local dev-folder copies,
     // and no background thumbnail crawler by default. These remain explicit opt-ins in Settings.
     if (this.config.localStoragePolicy !== STORAGE_POLICY_VERSION) {
-      this.config.modoEnvio = 'direto';
-      this.config.cachePreviasMB = 0;
-      this.config.ignoreEnabled = false;
-      this.config.miniaturas = false;
+      if (!this.config.modoEnvio) this.config.modoEnvio = 'direto';
+      if (this.config.cachePreviasMB === undefined || this.config.cachePreviasMB === 0 || this.config.cachePreviasMB === 256) {
+        this.config.cachePreviasMB = DEFAULT_PREVIAS_MB;
+      }
+      if (this.config.ignoreEnabled === undefined) this.config.ignoreEnabled = false;
+      this.config.miniaturas = true;
       this.config.localStoragePolicy = STORAGE_POLICY_VERSION;
       this._storagePolicyMigrated = true;
     }
@@ -62,10 +66,11 @@ class Engine {
     this.uploadPaused = false;
     this.uploadLimitKBps = Number(this.config.uploadLimitKBps) || 0;
     this._lockedRemoteIndex = null;
+    this._unlockedFolders = new Set();
+    this._lockedAccessNotice = new Map();
     this.saveConfig = saveConfig || (() => {});
     if (this._storagePolicyMigrated) {
       try { this.saveConfig(this.config); } catch {}
-      try { fs.promises.rm(path.join(this._pastaCache(), 'previas'), { recursive: true, force: true }).catch(() => {}); } catch {}
     }
     this.logLines = [];
     this.log = (...a) => {
@@ -125,7 +130,7 @@ class Engine {
 
   /** Onde ficam os caches (padrão: pasta de dados; a pessoa pode escolher outro disco em Opções). */
   _pastaCache() { return this.config.pastaCache || this.dataDir; }
-  _limitePrevias() { const mb = this.config.cachePreviasMB; return mb === undefined || mb === null ? 0 : Math.max(0, Number(mb) || 0); }
+  _limitePrevias() { const mb = this.config.cachePreviasMB; return mb === undefined || mb === null ? DEFAULT_PREVIAS_MB : Math.max(0, Number(mb) || 0); }
   _purgeLegacyLocalOnly() {
     try {
       if (this.index.purgeLocalOnly()) {
@@ -717,6 +722,7 @@ class Engine {
     }
     this._relinkingMain = false;
     this._pendingChannels = null;
+    if (this._unlockedFolders) this._unlockedFolders.clear();
     this._channelListLoading = false;
     this._channelListError = null;
 
@@ -1175,22 +1181,167 @@ class Engine {
     return { paused: this.uploadPaused, limitKBps: this.uploadLimitKBps };
   }
 
+  // ---------- Folder PIN Lock ----------
+  _lockedMap(create = false) {
+    if (!this.index.meta.lockedFolders || typeof this.index.meta.lockedFolders !== 'object') {
+      if (!create) return {};
+      this.index.meta.lockedFolders = {};
+    }
+    return this.index.meta.lockedFolders;
+  }
+
+  _hashPin(pin, saltBuf) {
+    const salt = saltBuf || crypto.randomBytes(16);
+    const hash = crypto.scryptSync(String(pin).normalize('NFC'), salt, 32, { N: 16384, r: 8, p: 1 });
+    return { salt: salt.toString('base64'), hash: hash.toString('base64') };
+  }
+
+  _verifyPin(pin, rec) {
+    if (!rec || !rec.salt || !rec.hash) return false;
+    try {
+      const salt = Buffer.from(rec.salt, 'base64');
+      const expected = Buffer.from(rec.hash, 'base64');
+      const actual = crypto.scryptSync(String(pin).normalize('NFC'), salt, 32, { N: 16384, r: 8, p: 1 });
+      return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
+    } catch { return false; }
+  }
+
+  /** Returns the locked ancestor folder path if p (or any ancestor) is currently locked, else null. */
+  getLockRoot(p) {
+    const map = this._lockedMap(false);
+    if (!Object.keys(map).length) return null;
+    const normP = '/' + String(p || '/').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+    if (normP === '/') return null;
+    const parts = normP.split('/').filter(Boolean);
+    let acc = '';
+    for (const seg of parts) {
+      acc += '/' + seg;
+      const k = acc.toLowerCase();
+      if (map[k] && !this._unlockedFolders.has(k)) return acc;
+    }
+    return null;
+  }
+
+  isPathLocked(p) {
+    return !!this.getLockRoot(p);
+  }
+
+  hasFolderLock(folderPath) {
+    const normP = '/' + String(folderPath || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+    if (!normP || normP === '/') return false;
+    return !!this._lockedMap(false)[normP.toLowerCase()];
+  }
+
+  setFolderLock(folderPath, pin) {
+    const normP = '/' + String(folderPath || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+    if (!normP || normP === '/') throw new Error('Cannot lock the Drive root.');
+    const node = this.index.get(normP);
+    if (!node || node.type !== 'dir') throw new Error('Folder not found.');
+    const s = String(pin || '').trim();
+    if (s.length < 4) throw new Error('PIN must be at least 4 characters.');
+    const { salt, hash } = this._hashPin(s);
+    const map = this._lockedMap(true);
+    const k = normP.toLowerCase();
+    map[k] = { v: 1, salt, hash, at: Date.now() };
+    this._unlockedFolders.delete(k);
+    this.index.changed();
+    if (this.mounter.letter) notifyShellRefresh(this.mounter.letter);
+    this._emit();
+    this.log(`Folder locked with PIN: ${normP}`);
+    return true;
+  }
+
+  unlockFolder(folderPath, pin) {
+    const lockRoot = this.getLockRoot(folderPath) || ('/' + String(folderPath || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, ''));
+    const k = lockRoot.toLowerCase();
+    const rec = this._lockedMap(false)[k];
+    if (!rec) return true;
+    if (!this._verifyPin(String(pin || '').trim(), rec)) throw new Error('Incorrect PIN.');
+    this._unlockedFolders.add(k);
+    if (this.mounter.letter) notifyShellRefresh(this.mounter.letter);
+    this._emit();
+    this.log(`Folder unlocked for this session: ${lockRoot}`);
+    return true;
+  }
+
+  lockFolder(folderPath) {
+    const normP = '/' + String(folderPath || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+    this._unlockedFolders.delete(normP.toLowerCase());
+    if (this.mounter.letter) notifyShellRefresh(this.mounter.letter);
+    this._emit();
+    return true;
+  }
+
+  removeFolderLock(folderPath, pin) {
+    const normP = '/' + String(folderPath || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+    const k = normP.toLowerCase();
+    const map = this._lockedMap(false);
+    const rec = map[k];
+    if (!rec) return true;
+    if (!this._verifyPin(String(pin || '').trim(), rec)) throw new Error('Incorrect PIN.');
+    delete map[k];
+    if (!Object.keys(map).length) delete this.index.meta.lockedFolders;
+    this._unlockedFolders.delete(k);
+    this.index.changed();
+    if (this.mounter.letter) notifyShellRefresh(this.mounter.letter);
+    this._emit();
+    this.log(`Folder PIN lock removed: ${normP}`);
+    return true;
+  }
+
+  changeFolderPin(folderPath, oldPin, newPin) {
+    const normP = '/' + String(folderPath || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+    const k = normP.toLowerCase();
+    const map = this._lockedMap(false);
+    const rec = map[k];
+    if (!rec) throw new Error('This folder does not have a PIN lock.');
+    if (!this._verifyPin(String(oldPin || '').trim(), rec)) throw new Error('Incorrect old PIN.');
+    const s = String(newPin || '').trim();
+    if (s.length < 4) throw new Error('New PIN must be at least 4 characters.');
+    const { salt, hash } = this._hashPin(s);
+    map[k] = { v: 1, salt, hash, at: Date.now() };
+    this.index.changed();
+    this._emit();
+    this.log(`Folder PIN changed: ${normP}`);
+    return true;
+  }
+
+  _notifyLockedAccess(p) {
+    const root = this.getLockRoot(p);
+    if (!root || !this.onLockedFolderAccess) return;
+    const k = root.toLowerCase();
+    const now = Date.now();
+    if (now - (this._lockedAccessNotice.get(k) || 0) < 2500) return;
+    this._lockedAccessNotice.set(k, now);
+    try { this.onLockedFolderAccess(root); } catch {}
+  }
+
   listarItens({ kind, category, search, dir, includeProjectMedia } = {}) {
     const q = String(search || '').trim().toLowerCase();
     const useDir = kind === 'files' && !q && (!category || category === 'all' || category === 'folders') && dir;
     const normDir = useDir ? (dir === '/' ? '/' : dir.replace(/\/+$/, '')) : null;
+    if (normDir && this.isPathLocked(normDir)) {
+      return [];
+    }
     const projectRoots = (kind === 'media' && !includeProjectMedia) ? this._codingProjectRoots() : null;
     const out = [];
     const warmNodes = [];
     for (const n of this.index.nodes.values()) {
       if (n.path === '/') continue;
+      if (this.isPathLocked(n.path) && !(normDir && path.posix.dirname(n.path) === normDir && n.type === 'dir')) {
+        // Hide contents of locked folders, but still show the locked folder itself in its parent directory
+        const lockRoot = this.getLockRoot(n.path);
+        if (!lockRoot || lockRoot.toLowerCase() !== n.path.toLowerCase()) continue;
+      }
       const name = path.posix.basename(n.path);
       if (q && !name.toLowerCase().includes(q) && !n.path.toLowerCase().includes(q)) continue;
       if (normDir && path.posix.dirname(n.path) !== normDir) continue;
       if (n.type === 'dir') {
         if (kind === 'media') continue;
         if (category && category !== 'all' && category !== 'folders') continue;
-        out.push({ path: n.path, name, type: 'dir', size: 0, mtime: n.mtime || 0, ctime: n.ctime || 0, category: 'Folders', encrypted: false });
+        const hasLock = this.hasFolderLock(n.path);
+        const locked = hasLock && !this._unlockedFolders.has(n.path.toLowerCase());
+        out.push({ path: n.path, name, type: 'dir', size: 0, mtime: n.mtime || 0, ctime: n.ctime || 0, category: 'Folders', encrypted: false, hasLock, locked });
       } else {
         const cat = categoria(n.path, null, n.size || 0);
         if (kind === 'media') {
@@ -1293,30 +1444,51 @@ class Engine {
     return node;
   }
 
+  _moveLockMeta(oldPath, newPath) {
+    const map = this.index.meta.lockedFolders;
+    if (!map || typeof map !== 'object') return;
+    const ok = oldPath.toLowerCase();
+    const nk = newPath.toLowerCase();
+    const pre = ok + '/';
+    for (const k of Object.keys(map)) {
+      if (k === ok || k.startsWith(pre)) {
+        const destK = nk + k.slice(ok.length);
+        map[destK] = map[k];
+        delete map[k];
+        if (this._unlockedFolders.has(k)) { this._unlockedFolders.delete(k); this._unlockedFolders.add(destK); }
+      }
+    }
+  }
+
   renomearItem(itemPath, newName) {
+    if (this.isPathLocked(itemPath)) throw new Error('Folder is locked. Unlock it first.');
     const clean = String(newName || '').replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').trim();
     if (!clean) throw new Error('Enter a valid name.');
     const parent = path.posix.dirname(itemPath);
     const dest = (parent === '/' ? '' : parent) + '/' + clean;
     if (dest === itemPath) return true;
     this.index.move(itemPath, dest, false);
+    this._moveLockMeta(itemPath, dest);
     if (this.config.folderChannels) this.pastas.aoMover(itemPath, dest, false);
     this._emit();
     return dest;
   }
 
   moverItem(fromPath, toDir) {
+    if (this.isPathLocked(fromPath) || this.isPathLocked(toDir)) throw new Error('Folder is locked. Unlock it first.');
     const name = path.posix.basename(fromPath);
     const base = !toDir || toDir === '/' ? '' : toDir.replace(/\/+$/, '');
     const dest = `${base}/${name}`;
     if (dest === fromPath) return true;
     this.index.move(fromPath, dest, false);
+    this._moveLockMeta(fromPath, dest);
     if (this.config.folderChannels) this.pastas.aoMover(fromPath, dest, false);
     this._emit();
     return dest;
   }
 
   async apagarItem(itemPath) {
+    if (this.isPathLocked(itemPath)) throw new Error('Folder is locked. Unlock it first.');
     const manter = this.config.folderChannels ? this.pastas.antesDeApagar(itemPath) : false;
     if (manter) {
       this.index.remove(itemPath);
@@ -1364,18 +1536,21 @@ class Engine {
     return removed.length;
   }
 
-  async uploadLocalFiles(filePaths, targetDir = '/') {
+  async uploadLocalFiles(filePaths, targetDir = '/', { move = false } = {}) {
     if (!this.tg || !this.server) throw new Error('Sign in first.');
+    if (this.isPathLocked(targetDir)) throw new Error('Destination folder is locked. Unlock it first.');
     const baseDir = !targetDir || targetDir === '/' ? '' : targetDir.replace(/\/+$/, '');
     const chave = this.config.cifrar !== false && this.tg.chave ? this.tg.chave : null;
-    let uploaded = 0, deduped = 0;
+    let uploaded = 0, deduped = 0, moved = 0;
 
     // Expand files & dropped folders recursively into flat upload jobs
     const jobs = [];
+    const sourceDirs = [];
     const walkLocal = async (localPath, driveParent) => {
       const st = await fs.promises.stat(localPath).catch(() => null);
       if (!st) return;
       if (st.isDirectory()) {
+        sourceDirs.push(localPath);
         const dirName = path.basename(localPath);
         const dirDest = `${driveParent}/${dirName}`;
         this.index.mkdirp(dirDest, true);
@@ -1388,6 +1563,16 @@ class Engine {
     };
     for (const p of filePaths || []) await walkLocal(p, baseDir);
 
+    const cachePhotoThumbFromLocal = async (srcPath, node) => {
+      if (!this.resizeThumb || !node || node.size > 30 * 1024 * 1024) return;
+      if (categoria(node.path, null, node.size || 0) !== 'Photos') return;
+      try {
+        const raw = await fs.promises.readFile(srcPath);
+        const jpg = this.resizeThumb(raw);
+        if (jpg && jpg.length) await this.thumbs.saveBuffer(node, jpg);
+      } catch {}
+    };
+
     const uploadOne = async ({ srcPath, driveParent, size }) => {
       const name = path.basename(srcPath);
       let dest = `${driveParent}/${name}`;
@@ -1399,6 +1584,7 @@ class Engine {
       if (size === 0) {
         this.index.putFile(dest, { size: 0, parts: [] });
         uploaded++;
+        if (move) { await fs.promises.rm(srcPath, { force: true }).catch(() => {}); moved++; }
         return;
       }
 
@@ -1413,7 +1599,15 @@ class Engine {
       const dup = this.index.findByHash(hash, !!chave);
       if (dup) {
         this.index.putFile(dest, { size: dup.size, parts: JSON.parse(JSON.stringify(dup.parts)), hash });
+        await cachePhotoThumbFromLocal(srcPath, this.index.get(dest));
         deduped++; uploaded++;
+        if (move) {
+          const savedNode = this.index.get(dest);
+          if (savedNode && savedNode.size === size) {
+            await fs.promises.rm(srcPath, { force: true }).catch(() => {});
+            moved++;
+          }
+        }
         this.log(`Deduplicated upload (instant link): ${dest}`);
         return;
       }
@@ -1440,16 +1634,24 @@ class Engine {
           parts.push(x);
         }
         this.index.putFile(dest, { size, parts, hash });
+        await cachePhotoThumbFromLocal(srcPath, this.index.get(dest));
         this.backup.notifyChange();
         uploaded++;
-        this.log(`Uploaded from app: ${dest}`);
+        if (move) {
+          const savedNode = this.index.get(dest);
+          if (savedNode && savedNode.size === size) {
+            await fs.promises.rm(srcPath, { force: true }).catch(() => {});
+            moved++;
+          }
+        }
+        this.log(`${move ? 'Moved (Cut)' : 'Uploaded'} from app: ${dest}`);
       } finally {
         this.server._untrack(t);
       }
     };
 
-    // Upload up to 4 files concurrently for fast folder transfers
-    const CONCURRENCY = 4;
+    // Keep concurrency at 2 so background uploads/cuts stay smooth without hanging the PC
+    const CONCURRENCY = 2;
     let nextIdx = 0;
     const workers = Array.from({ length: Math.min(CONCURRENCY, jobs.length) }, async () => {
       while (nextIdx < jobs.length) {
@@ -1458,8 +1660,14 @@ class Engine {
       }
     });
     await Promise.all(workers);
+    if (move && sourceDirs.length) {
+      // Remove empty source directories bottom-up after all files inside are verified moved
+      for (const d of sourceDirs.sort((a, b) => b.length - a.length)) {
+        await fs.promises.rmdir(d).catch(() => {});
+      }
+    }
     this._emit();
-    return { uploaded, deduped };
+    return { uploaded, deduped, moved };
   }
 
   async downloadToLocal(itemPath, destPath) {
@@ -2208,9 +2416,16 @@ class Engine {
           if (this.config.miniaturas === true) this.miniaturas.priorizar(arqs);
           if (this.tg && this.tg.previas) this.tg.preaquecer(arqs);
         },
+        isLocked: (p) => this.isPathLocked(p),
+        onLockedAccess: (p) => this._notifyLockedAccess(p),
+        getTrashItem: (id) => (this.index.meta.trash || []).find((x) => x.id === id) || null,
       },
     });
-    await this.server.listen(0);
+    try {
+      await this.server.listen(this.config.webdavPort || PREFERRED_WEBDAV_PORT);
+    } catch {
+      await this.server.listen(0);
+    }
     this.log('Local server ready on port', this.server.port);
   }
 
@@ -2257,6 +2472,7 @@ class Engine {
 
   async unmount() {
     this.miniaturas.parar();
+    if (this._unlockedFolders && this._unlockedFolders.size) this._unlockedFolders.clear();
     await this.mounter.unmount();
     if (this.status === 'montado') this.status = 'conectado';
     this.log('Drive unmounted.');
@@ -2398,6 +2614,7 @@ class Engine {
     this._lockedRemoteIndex = null;
     this._relinkingMain = false;
     this._pendingChannels = null;
+    if (this._unlockedFolders) this._unlockedFolders.clear();
     if (this.tg) this.tg.chave = null;
     if (this.backup) {
       this.backup.accounts = [];
@@ -2422,6 +2639,7 @@ class Engine {
 
   async shutdown() {
     this._pararTimers();
+    if (this._unlockedFolders) this._unlockedFolders.clear();
     if (this.backup) {
       this.backup.stopWorker();
       this.backup.stopHealthMonitor();

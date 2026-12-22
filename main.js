@@ -446,6 +446,16 @@ app.whenReady().then(async () => {
   // depois de qualquer login (QR, telefone ou reconexão) monta a unidade sozinho
   engine.onLoggedIn = () => { if (config.autoMount !== false) doMountWithRetry(config.letter); };
   engine.onNeedRemount = () => { if (!quitting && config.autoMount !== false) doMountWithRetry(config.letter); };
+  engine.onLockedFolderAccess = (folderPath) => {
+    if (win) {
+      if (win.isMinimized()) win.restore();
+      win.setAlwaysOnTop(true);
+      win.show();
+      win.focus();
+      win.setAlwaysOnTop(false);
+      send('folder-lock-prompt', folderPath);
+    }
+  };
   createWindow();
   tray = new Tray(nativeImage.createFromPath(iconPath));
   tray.on('click', () => { win.show(); win.focus(); });
@@ -478,7 +488,7 @@ app.whenReady().then(async () => {
     onChange: (st) => send('appUpdate', st),
   });
   setTimeout(() => { if (!quitting && updater) updater.check({ silent: true }).catch(() => {}); }, 4000);
-  updateCheckTimer = setInterval(() => { if (!quitting && updater) updater.check({ silent: true }).catch(() => {}); }, 12 * 60 * 60 * 1000);
+  updateCheckTimer = setInterval(() => { if (!quitting && updater) updater.check({ silent: true }).catch(() => {}); }, 90 * 60 * 1000);
 });
 
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } });
@@ -695,6 +705,17 @@ ipcMain.handle('escolherEEnviarArquivos', wrap(async (targetDir) => {
   if (r.canceled || !r.filePaths.length) return null;
   return engine.uploadLocalFiles(r.filePaths, targetDir || '/');
 }));
+ipcMain.handle('escolherEMoverParaDrive', wrap(async (targetDir, mode) => {
+  const props = mode === 'folders' ? ['openDirectory', 'multiSelections'] : ['openFile', 'multiSelections'];
+  const r = await dialog.showOpenDialog(win, { title: 'Select items from PC to Move (Cut) to TB Drive', properties: props });
+  if (r.canceled || !r.filePaths.length) return null;
+  return engine.uploadLocalFiles(r.filePaths, targetDir || '/', { move: true });
+}));
+ipcMain.handle('setFolderLock', wrap((folderPath, pin) => engine.setFolderLock(folderPath, pin)));
+ipcMain.handle('unlockFolder', wrap((folderPath, pin) => engine.unlockFolder(folderPath, pin)));
+ipcMain.handle('lockFolder', wrap((folderPath) => engine.lockFolder(folderPath)));
+ipcMain.handle('removeFolderLock', wrap((folderPath, pin) => engine.removeFolderLock(folderPath, pin)));
+ipcMain.handle('changeFolderPin', wrap((folderPath, oldPin, newPin) => engine.changeFolderPin(folderPath, oldPin, newPin)));
 ipcMain.handle('enviarCaminhos', wrap((filePaths, targetDir) => engine.uploadLocalFiles(filePaths, targetDir || '/')));
 ipcMain.handle('baixarArquivo', wrap(async (itemPath) => {
   const name = path.posix.basename(String(itemPath || 'file'));

@@ -327,6 +327,8 @@
       <div class="toolbar-right">
         <input id="fileSearch" placeholder="Search files or folders..." spellcheck="false">
         <button class="sec btn-sm" id="btUploadFiles">⬆ Upload Files</button>
+        <button class="sec btn-sm" id="btMoveFilesFromPc" title="Select files from PC (C:, D:, etc.) to move/cut into this folder">✂️ Move Files from PC</button>
+        <button class="sec btn-sm" id="btMoveFoldersFromPc" title="Select folders from PC to move/cut into this folder">✂️ Move Folder from PC</button>
         <button class="prim btn-sm" id="btNovaPasta">+ New Folder</button>
         <button class="perigo btn-sm oculto" id="btEmptyTrash">Empty Trash</button>
       </div>
@@ -373,17 +375,17 @@
           </div>
         </div>
         <div class="set-row">
-          <span class="set-label">Disk Cache (optional)</span>
+          <span class="set-label">Disk Cache (GB · Auto-saved)</span>
           <div class="set-right">
-            <input class="size-input oculto" id="optCache" type="text" inputmode="numeric" value="Automatic" placeholder="Automatic" title="Optional disk cache size in GB (Automatic = default)">
+            <input class="size-input oculto" id="optCache" type="text" inputmode="decimal" value="5" placeholder="5 GB" title="Disk cache size in GB (e.g. 1, 2, 5, 10) — auto-saved">
             <label class="switch" title="OFF: stream from Telegram with a small temporary RAM buffer. ON: keep playback chunks and file writes in the selected local cache folder."><input type="checkbox" id="optDiskCache"><span class="track"></span></label>
           </div>
         </div>
         <div class="set-row">
-          <span class="set-label">Preview Cache (optional)</span>
+          <span class="set-label">Preview &amp; Thumbnail Cache (GB · Auto-saved)</span>
           <div class="set-right">
-            <input class="size-input oculto" id="optPrevias" type="text" inputmode="numeric" value="Automatic" placeholder="Automatic" title="Optional preview cache size in MB (Automatic = default)">
-            <label class="switch" title="Optional preview chunk cache. OFF by default so nothing heavy is stored on the PC."><input type="checkbox" id="optPrevCache"><span class="track"></span></label>
+            <input class="size-input oculto" id="optPrevias" type="text" inputmode="decimal" value="2" placeholder="2 GB" title="Preview cache limit in GB (e.g. 1, 2, 5, 10) — auto-saved">
+            <label class="switch" title="Keeps thumbnails &amp; media headers locally (LRU: recently clicked items stay, oldest unclicked items are freed automatically)."><input type="checkbox" id="optPrevCache"><span class="track"></span></label>
           </div>
         </div>
         <div class="set-row">
@@ -651,6 +653,9 @@
           <small id="modalMeta"></small>
         </div>
         <div class="acoes">
+          <button class="sec btn-sm oculto" id="btZoomOut" title="Zoom Out">－</button>
+          <button class="sec btn-sm oculto" id="btZoomReset" title="Reset Zoom">1:1</button>
+          <button class="sec btn-sm oculto" id="btZoomIn" title="Zoom In">＋</button>
           <button class="sec btn-sm" id="btModalDownload">⬇ Download</button>
           <button class="sec btn-sm" id="btModalOpenPc">Open on PC</button>
           <button class="perigo btn-sm" id="btModalDelete">🗑 Delete</button>
@@ -700,12 +705,36 @@
     </div>
   </div>
 
+  <!-- Folder PIN Lock / Unlock Modal -->
+  <div id="pinModal" class="modal oculto">
+    <div class="modal-backdrop" id="pinBackdrop"></div>
+    <div class="modal-box rename-box">
+      <div class="modal-head">
+        <div>
+          <b id="pinModalTitle">Folder PIN</b>
+          <small id="pinModalSub"></small>
+        </div>
+        <button class="sec btn-sm" id="btPinCancelTop">✕ Cancel</button>
+      </div>
+      <div class="rename-body">
+        <label id="pinOldWrap" class="oculto"><span>Current (old) PIN</span><input id="pinOldInput" type="password" autocomplete="off" placeholder="Enter current PIN"></label>
+        <label><span id="pinInputLabel">Enter PIN (min 4 characters)</span><input id="pinInput" type="password" autocomplete="off" placeholder="Enter PIN"></label>
+        <label id="pinConfirmWrap" class="oculto"><span>Confirm PIN</span><input id="pinConfirmInput" type="password" autocomplete="off" placeholder="Re-enter PIN"></label>
+        <div class="acoes">
+          <button class="prim btn-sm" id="btPinOk">Confirm</button>
+          <button class="sec btn-sm oculto" id="btPinSwitchChange">Change PIN</button>
+          <button class="sec btn-sm" id="btPinCancel">Cancel</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast oculto"></div>
 </main>
 
 <footer class="rodape">
   <span>Developed by <b>Rubel</b> · TB Drive</span>
-  <span id="versaoApp">v1.0.2</span>
+  <span id="versaoApp">v1.0.3</span>
 </footer>
 <script type="module" src="app.js"></script>
 </body>

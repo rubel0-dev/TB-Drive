@@ -14,7 +14,7 @@ const os = require('os');
 
 const EXT = /\.(jpe?g|png|gif|webp|bmp|heic|tiff?|mp4|mkv|mov|avi|wmv|webm|m4v|3gp|mp3|m4a|flac|wma|pdf|docx|xlsx|pptx|exe|epub|psd|svg)$/i;
 const LOTE = 40;
-const SEM_RESPOSTA = 3 * 60 * 1000; // arquivo travado: pula
+const SEM_RESPOSTA = 20 * 1000; // arquivo travado: pula
 const VALIDADE = 30 * 24 * 3600 * 1000; // refaz depois de 30 dias (o Windows pode ter limpado o cache dele)
 
 // Só ASCII (o PowerShell 5.1 lê .ps1 sem BOM como ANSI).
@@ -87,7 +87,7 @@ class Miniaturas {
     this._info = { feitos: 0, total: 0 };
   }
 
-  iniciar(atraso = 45000) {
+  iniciar(atraso = 5000) {
     if (this.ativo) return;
     this.ativo = true;
     clearTimeout(this._t1);

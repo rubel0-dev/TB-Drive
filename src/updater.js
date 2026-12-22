@@ -99,20 +99,81 @@ function requestStream(url, headers = {}, redirectsLeft = 5) {
   });
 }
 
-async function fetchLatestRelease(repo = DEFAULT_REPO) {
-  const res = await requestStream(`https://api.github.com/repos/${repo}/releases/latest`, {
-    Accept: 'application/vnd.github+json',
+function headRedirectLocation(url) {
+  return new Promise((resolve, reject) => {
+    if (!isAllowedGitHubUrl(url)) return reject(new Error('Blocked non-GitHub URL.'));
+    const req = https.get(url, { headers: { 'User-Agent': 'TB-Drive-Updater/1.0' }, timeout: 15000 }, (res) => {
+      res.resume();
+      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+        return resolve(new URL(res.headers.location, url).toString());
+      }
+      reject(new Error(`GitHub returned HTTP ${res.statusCode || 0}`));
+    });
+    req.on('timeout', () => req.destroy(new Error('Connection to GitHub timed out.')));
+    req.on('error', reject);
+  });
+}
+
+async function fetchLatestReleaseWeb(repo = DEFAULT_REPO) {
+  const loc = await headRedirectLocation(`https://github.com/${repo}/releases/latest`);
+  const m = /\/releases\/tag\/([^/?#]+)/i.exec(loc);
+  if (!m) throw new Error('No published release found on GitHub.');
+  const tag = decodeURIComponent(m[1]);
+  const res = await requestStream(`https://github.com/${repo}/releases/expanded_assets/${encodeURIComponent(tag)}`, {
+    Accept: 'text/html',
   });
   const chunks = [];
   let total = 0;
   for await (const c of res) {
     total += c.length;
-    if (total > 1024 * 1024) throw new Error('GitHub release metadata response was unexpectedly large.');
+    if (total > 1024 * 1024) break;
     chunks.push(c);
   }
-  const data = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-  if (!data || !data.tag_name) throw new Error('No published release found on GitHub.');
-  return data;
+  const html = Buffer.concat(chunks).toString('utf8');
+  const assets = [];
+  const seen = new Set();
+  const re = /href="([^"]*\/releases\/download\/[^"]+\.exe)"/gi;
+  let match;
+  while ((match = re.exec(html)) !== null) {
+    const dlUrl = new URL(match[1], 'https://github.com').toString();
+    if (seen.has(dlUrl)) continue;
+    seen.add(dlUrl);
+    const name = decodeURIComponent(dlUrl.split('/').pop() || '');
+    assets.push({ name, browser_download_url: dlUrl });
+  }
+  return {
+    tag_name: tag,
+    name: `TB Drive ${tag}`,
+    html_url: `https://github.com/${repo}/releases/tag/${encodeURIComponent(tag)}`,
+    body: '',
+    published_at: null,
+    assets,
+  };
+}
+
+async function fetchLatestRelease(repo = DEFAULT_REPO) {
+  try {
+    const res = await requestStream(`https://api.github.com/repos/${repo}/releases/latest`, {
+      Accept: 'application/vnd.github+json',
+    });
+    const chunks = [];
+    let total = 0;
+    for await (const c of res) {
+      total += c.length;
+      if (total > 1024 * 1024) throw new Error('GitHub release metadata response was unexpectedly large.');
+      chunks.push(c);
+    }
+    const data = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    if (!data || !data.tag_name) throw new Error('No published release found on GitHub.');
+    return data;
+  } catch (apiErr) {
+    // Fallback to github.com web redirect when api.github.com hits shared-IP 403 rate limits
+    try {
+      return await fetchLatestReleaseWeb(repo);
+    } catch {
+      throw apiErr;
+    }
+  }
 }
 
 function hasPeHeader(filePath) {

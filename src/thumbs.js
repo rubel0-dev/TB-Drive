@@ -12,6 +12,11 @@ class ThumbCache {
   }
 
   keyOf(node) {
+    const pt = node && node.parts && node.parts[0];
+    if (pt && pt.msgId) {
+      const ch = pt.chat ? `${pt.chat.type}${pt.chat.id || ''}` : 'tdc';
+      return crypto.createHash('sha1').update(`${ch}:${pt.msgId}:${node.size || 0}`).digest('hex');
+    }
     const raw = `${node.path}|${node.size || 0}|${node.mtime || 0}`;
     return crypto.createHash('sha1').update(raw).digest('hex');
   }

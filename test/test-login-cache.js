@@ -57,7 +57,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   tg1.preaquecer([video, { path: '/v/a.txt', parts: [{ msgId: 6, size: 100 }] }]);
   for (let i = 0; i < 50 && (tg1._trabalhando || tg1._filaPrev.length); i++) await sleep(20);
   await sleep(100);
-  assert.deepStrictEqual(baixados.sort((a, b) => a - b), [0, 5 * MB], 'abrir a pasta baixa começo e fim do vídeo (txt não)');
+  assert.deepStrictEqual(baixados.sort((a, b) => a - b), [0, MB, 5 * MB], 'abrir a pasta baixa começo, 2º MB e fim do vídeo (txt não)');
 
   const tg2 = falso(mk()); // depois de reiniciar o app
   baixados = [];

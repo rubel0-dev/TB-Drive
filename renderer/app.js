@@ -170,7 +170,10 @@ function render(s) {
     if (setNav) setNav.textContent = (anyAccErr || mainErr || b.failoverActive) ? 'Settings ●' : 'Settings';
   }
 
-  renderChart(s.categories || {}, s.stats.bytes || 0);
+  if (renderChart._lastKey !== `${s.stats.bytes}|${s.stats.files}`) {
+    renderChart._lastKey = `${s.stats.bytes}|${s.stats.files}`;
+    renderChart(s.categories || {}, s.stats.bytes || 0);
+  }
   renderActivity(s.activity || []);
   renderCifra(s.cifra, s.needsEncryptionSetup);
   renderChave(s.apiKey);
@@ -366,6 +369,76 @@ function extractVideoFrame(it) {
   });
 }
 
+let mediaObserver = null;
+let mediaLoadMoreObserver = null;
+
+function createMediaCard(it) {
+  const card = document.createElement('div');
+  card.className = 'media-card';
+  const isVid = it.category === 'Videos';
+  const tUrl = thumbUrl(it.path);
+  const thumbBox = document.createElement('div');
+  thumbBox.className = 'media-thumb';
+
+  const img = document.createElement('img');
+  img.alt = '';
+  if (isVid) img.className = 'oculto';
+
+  const loadThumbNow = () => {
+    if (img.dataset.loaded) return;
+    img.dataset.loaded = '1';
+    if (isVid) {
+      img.onload = () => img.classList.remove('oculto');
+      img.onerror = () => {
+        img.classList.add('oculto');
+        enqueueVideoThumb(it, img);
+      };
+      img.src = tUrl;
+    } else {
+      img.onerror = () => { img.onerror = null; img.src = streamUrl(it.path); };
+      img.src = tUrl;
+    }
+  };
+  card._loadThumbNow = loadThumbNow;
+
+  thumbBox.appendChild(img);
+
+  if (isVid) {
+    const play = document.createElement('div');
+    play.className = 'media-play';
+    play.textContent = '▶';
+    thumbBox.appendChild(play);
+  }
+
+  const delBtn = document.createElement('button');
+  delBtn.className = 'media-del';
+  delBtn.title = 'Move to Trash';
+  delBtn.textContent = '🗑 Delete';
+  delBtn.onclick = async (e) => {
+    e.stopPropagation();
+    if (await chamar(delBtn, 'apagarItem', it.path)) {
+      toast('Moved to Trash.');
+      carregarMedia(true);
+    }
+  };
+  thumbBox.appendChild(delBtn);
+
+  const tag = document.createElement('span');
+  tag.className = 'media-tag';
+  tag.textContent = `${isVid ? 'Video' : 'Photo'}${it.encrypted ? ' 🔒' : ''}`;
+  thumbBox.appendChild(tag);
+
+  const info = document.createElement('div');
+  info.className = 'media-info';
+  info.innerHTML = `<div class="media-name"></div><div class="media-meta"></div>`;
+  info.querySelector('.media-name').textContent = it.name;
+  info.querySelector('.media-meta').textContent = `${fmt(it.size)} · ${fmtDate(it.mtime)}`;
+
+  card.append(thumbBox, info);
+  card.onclick = () => openMediaModal(it);
+  return card;
+}
+
 async function carregarMedia(force = true) {
   const showProj = $('optShowProjectMedia') ? $('optShowProjectMedia').checked : false;
   const search = $('mediaSearch').value;
@@ -380,75 +453,77 @@ async function carregarMedia(force = true) {
   let list = items.data || [];
   if (sort === 'oldest') list.sort((a, b) => a.mtime - b.mtime);
   else if (sort === 'largest') list.sort((a, b) => b.size - a.size);
-  const sig = `${mediaCat}|${sort}|${showProj}|${search}|${estado?.serverPort}|` + list.slice(0, 300).map((x) => `${x.path}:${x.mtime}:${x.size}`).join(',');
+  const sig = `${mediaCat}|${sort}|${showProj}|${search}|${estado?.serverPort}|${list.length}|` + list.slice(0, 120).map((x) => `${x.path}:${x.mtime}:${x.size}`).join(',');
   if (!force && sig === lastMediaSig) return;
   lastMediaSig = sig;
   resetVideoThumbQueue();
+  if (mediaObserver) { mediaObserver.disconnect(); mediaObserver = null; }
+  if (mediaLoadMoreObserver) { mediaLoadMoreObserver.disconnect(); mediaLoadMoreObserver = null; }
 
   const grid = $('mediaGrid');
   if (!list.length) { grid.innerHTML = '<p class="vazio">No photos or videos match this filter.</p>'; return; }
   grid.innerHTML = '';
-  for (const it of list.slice(0, 300)) {
-    const card = document.createElement('div');
-    card.className = 'media-card';
-    const isVid = it.category === 'Videos';
-    const tUrl = thumbUrl(it.path);
-    const thumbBox = document.createElement('div');
-    thumbBox.className = 'media-thumb';
 
-    const img = document.createElement('img');
-    img.loading = 'lazy';
-    img.alt = '';
-    if (isVid) {
-      img.className = 'oculto';
-      img.onload = () => img.classList.remove('oculto');
-      img.onerror = () => {
-        img.classList.add('oculto');
-        enqueueVideoThumb(it, img);
-      };
-      img.src = tUrl;
-    } else {
-      img.onerror = () => { img.onerror = null; img.src = streamUrl(it.path); };
-      img.src = tUrl;
-    }
-    thumbBox.appendChild(img);
-
-    if (isVid) {
-      const play = document.createElement('div');
-      play.className = 'media-play';
-      play.textContent = '▶';
-      thumbBox.appendChild(play);
-    }
-
-    const delBtn = document.createElement('button');
-    delBtn.className = 'media-del';
-    delBtn.title = 'Move to Trash';
-    delBtn.textContent = '🗑 Delete';
-    delBtn.onclick = async (e) => {
-      e.stopPropagation();
-      if (await chamar(delBtn, 'apagarItem', it.path)) {
-        toast('Moved to Trash.');
-        carregarMedia(true);
+  // Scroll-ahead IntersectionObserver: preloads thumbnails 600px before they scroll into view
+  mediaObserver = new IntersectionObserver((entries) => {
+    for (const ent of entries) {
+      if (ent.isIntersecting) {
+        if (ent.target._loadThumbNow) ent.target._loadThumbNow();
+        mediaObserver.unobserve(ent.target);
       }
-    };
-    thumbBox.appendChild(delBtn);
+    }
+  }, { rootMargin: '600px 0px' });
 
-    const tag = document.createElement('span');
-    tag.className = 'media-tag';
-    tag.textContent = `${isVid ? 'Video' : 'Photo'}${it.encrypted ? ' 🔒' : ''}`;
-    thumbBox.appendChild(tag);
+  let rendered = 0;
+  const BATCH = 80;
+  const sentinel = document.createElement('div');
+  sentinel.style.height = '1px';
+  sentinel.style.gridColumn = '1 / -1';
 
-    const info = document.createElement('div');
-    info.className = 'media-info';
-    info.innerHTML = `<div class="media-name"></div><div class="media-meta"></div>`;
-    info.querySelector('.media-name').textContent = it.name;
-    info.querySelector('.media-meta').textContent = `${fmt(it.size)} · ${fmtDate(it.mtime)}`;
+  const appendBatch = () => {
+    if (sentinel.parentNode) sentinel.remove();
+    const slice = list.slice(rendered, rendered + BATCH);
+    const frag = document.createDocumentFragment();
+    for (const it of slice) {
+      const card = createMediaCard(it);
+      frag.appendChild(card);
+      mediaObserver.observe(card);
+    }
+    grid.appendChild(frag);
+    rendered += slice.length;
+    if (rendered < list.length) {
+      grid.appendChild(sentinel);
+      if (mediaLoadMoreObserver) mediaLoadMoreObserver.observe(sentinel);
+    }
+  };
 
-    card.append(thumbBox, info);
-    card.onclick = () => openMediaModal(it);
-    grid.appendChild(card);
-  }
+  mediaLoadMoreObserver = new IntersectionObserver((entries) => {
+    if (entries.some((e) => e.isIntersecting)) appendBatch();
+  }, { rootMargin: '700px 0px' });
+
+  appendBatch();
 }
+
+let zoomState = { scale: 1, x: 0, y: 0, dragging: false, sx: 0, sy: 0 };
+function applyZoomTransform(img) {
+  if (!img) return;
+  img.style.transform = `translate3d(${zoomState.x}px, ${zoomState.y}px, 0) scale(${zoomState.scale})`;
+}
+function setZoomControlsVisible(show) {
+  $('btZoomOut').classList.toggle('oculto', !show);
+  $('btZoomReset').classList.toggle('oculto', !show);
+  $('btZoomIn').classList.toggle('oculto', !show);
+}
+function updateZoom(nextScale) {
+  const img = $('modalBody').querySelector('img.zoomable');
+  if (!img) return;
+  zoomState.scale = Math.max(0.5, Math.min(8, nextScale));
+  if (zoomState.scale <= 1) { zoomState.x = 0; zoomState.y = 0; }
+  applyZoomTransform(img);
+}
+$('btZoomIn').onclick = () => updateZoom(zoomState.scale * 1.35);
+$('btZoomOut').onclick = () => updateZoom(zoomState.scale / 1.35);
+$('btZoomReset').onclick = () => { zoomState.scale = 1; zoomState.x = 0; zoomState.y = 0; applyZoomTransform($('modalBody').querySelector('img.zoomable')); };
 
 function openMediaModal(it) {
   currentModalPath = it.path;
@@ -456,8 +531,11 @@ function openMediaModal(it) {
   $('modalTitle').textContent = it.name;
   $('modalMeta').textContent = `${fmt(it.size)} · ${fmtDate(it.mtime)} · ${it.path}`;
   const body = $('modalBody');
+  body.classList.remove('zoom-stage', 'dragging');
+  zoomState = { scale: 1, x: 0, y: 0, dragging: false, sx: 0, sy: 0 };
   const url = streamUrl(it.path, true);
   if (it.category === 'Videos') {
+    setZoomControlsVisible(false);
     body.innerHTML = `<video controls autoplay playsinline preload="metadata" src="${url}"></video>`;
     const vid = body.querySelector('video');
     vid.play().catch(() => {});
@@ -467,19 +545,141 @@ function openMediaModal(it) {
       if (b) b.onclick = () => chamar(b, 'abrirArquivo', it.path);
     };
   } else {
-    body.innerHTML = `<img src="${url}" alt="">`;
+    setZoomControlsVisible(true);
+    body.classList.add('zoom-stage');
+    body.innerHTML = `<img class="zoomable" src="${url}" alt="">`;
+    const img = body.querySelector('img.zoomable');
+    body.onwheel = (e) => {
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
+      updateZoom(zoomState.scale * factor);
+    };
+    body.ondblclick = () => {
+      if (zoomState.scale > 1.1) { zoomState.scale = 1; zoomState.x = 0; zoomState.y = 0; }
+      else { zoomState.scale = 2.2; }
+      applyZoomTransform(img);
+    };
+    body.onpointerdown = (e) => {
+      if (zoomState.scale <= 1) return;
+      zoomState.dragging = true;
+      zoomState.sx = e.clientX - zoomState.x;
+      zoomState.sy = e.clientY - zoomState.y;
+      body.classList.add('dragging');
+      body.setPointerCapture(e.pointerId);
+    };
+    body.onpointermove = (e) => {
+      if (!zoomState.dragging) return;
+      zoomState.x = e.clientX - zoomState.sx;
+      zoomState.y = e.clientY - zoomState.sy;
+      applyZoomTransform(img);
+    };
+    const stopDrag = () => {
+      zoomState.dragging = false;
+      body.classList.remove('dragging');
+    };
+    body.onpointerup = stopDrag;
+    body.onpointercancel = stopDrag;
   }
   $('mediaModal').classList.remove('oculto');
 }
 
 function closeMediaModal() {
-  const vid = $('modalBody').querySelector('video');
+  const body = $('modalBody');
+  const vid = body.querySelector('video');
   if (vid) { vid.pause(); vid.removeAttribute('src'); vid.load(); }
-  $('modalBody').innerHTML = '';
+  body.onwheel = null; body.ondblclick = null; body.onpointerdown = null; body.onpointermove = null; body.onpointerup = null; body.onpointercancel = null;
+  body.classList.remove('zoom-stage', 'dragging');
+  body.innerHTML = '';
+  setZoomControlsVisible(false);
   $('mediaModal').classList.add('oculto');
   currentModalPath = null;
   pumpVideoThumbs();
 }
+
+// ---------- Folder PIN Lock Modal ----------
+let pinResolver = null;
+let pinMode = 'unlock';
+let pinTargetPath = '';
+function askFolderPin(mode, folderPath) {
+  return new Promise((resolve) => {
+    pinResolver = resolve;
+    pinMode = mode;
+    pinTargetPath = folderPath || '';
+    const titles = {
+      lock: 'Lock Folder with PIN',
+      unlock: 'Unlock Locked Folder',
+      remove: 'Remove Folder PIN Lock',
+      change: 'Change Folder PIN',
+    };
+    const labels = {
+      lock: 'New PIN (min 4 characters)',
+      unlock: 'Enter folder PIN to unlock',
+      remove: 'Enter current PIN to remove lock',
+      change: 'New PIN (min 4 characters)',
+    };
+    $('pinModalTitle').textContent = titles[mode] || 'Folder PIN';
+    $('pinModalSub').textContent = folderPath || '';
+    $('pinInputLabel').textContent = labels[mode] || 'Enter PIN';
+    $('pinOldWrap').classList.toggle('oculto', mode !== 'change');
+    $('pinConfirmWrap').classList.toggle('oculto', mode !== 'lock' && mode !== 'change');
+    $('btPinSwitchChange').classList.toggle('oculto', mode !== 'unlock');
+    $('pinOldInput').value = '';
+    $('pinInput').value = '';
+    $('pinConfirmInput').value = '';
+    $('pinModal').classList.remove('oculto');
+    setTimeout(() => (mode === 'change' ? $('pinOldInput') : $('pinInput')).focus(), 20);
+  });
+}
+function closePinModal(result) {
+  $('pinModal').classList.add('oculto');
+  $('pinOldInput').value = '';
+  $('pinInput').value = '';
+  $('pinConfirmInput').value = '';
+  const r = pinResolver;
+  pinResolver = null;
+  if (r) r(result);
+}
+$('btPinOk').onclick = () => {
+  const pin = $('pinInput').value.trim();
+  if (pin.length < 4) return toast('PIN must be at least 4 characters.', true);
+  if (pinMode === 'lock' || pinMode === 'change') {
+    const confirmPin = $('pinConfirmInput').value.trim();
+    if (pin !== confirmPin) return toast('PINs do not match. Please re-enter.', true);
+  }
+  if (pinMode === 'change') {
+    const oldPin = $('pinOldInput').value.trim();
+    if (oldPin.length < 4) return toast('Enter your current (old) PIN.', true);
+    return closePinModal({ oldPin, newPin: pin });
+  }
+  closePinModal(pin);
+};
+$('btPinSwitchChange').onclick = async () => {
+  const target = pinTargetPath;
+  closePinModal(null);
+  const res = await askFolderPin('change', target);
+  if (res && await chamar(null, 'changeFolderPin', target, res.oldPin, res.newPin)) {
+    toast('Folder PIN changed!');
+  }
+};
+$('btPinCancel').onclick = () => closePinModal(null);
+$('btPinCancelTop').onclick = () => closePinModal(null);
+$('pinBackdrop').onclick = () => closePinModal(null);
+for (const inp of [$('pinOldInput'), $('pinInput'), $('pinConfirmInput')]) {
+  inp.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); $('btPinOk').click(); }
+    else if (e.key === 'Escape') { e.preventDefault(); closePinModal(null); }
+  });
+}
+
+api.aoPedirPinPasta(async (folderPath) => {
+  if (!folderPath || pinResolver) return;
+  const pin = await askFolderPin('unlock', folderPath);
+  if (!pin) return;
+  if (await chamar(null, 'unlockFolder', folderPath, pin)) {
+    toast(`Unlocked ${folderPath}! Refresh Explorer if needed.`);
+    if (telaAtual === 'arquivos') carregarArquivos(true);
+  }
+});
 
 // ---------- Files & Folders Browser + Trash + Breadcrumbs ----------
 let renameResolver = null;
@@ -536,11 +736,49 @@ function renderBreadcrumb() {
   }
 }
 
+function openTrashPreview(it) {
+  const ext = (it.name || '').split('.').pop().toLowerCase();
+  const isVid = /^(mp4|mkv|mov|avi|wmv|webm|m4v|3gp)$/i.test(ext);
+  const isImg = /^(jpe?g|png|gif|webp|bmp|svg)$/i.test(ext);
+  if (!isVid && !isImg) return toast('Preview is available for photos and videos. Restore to open other files.', true);
+  const port = estado?.serverPort;
+  const tok = estado?.serverToken || '';
+  if (!port) return;
+  const url = `http://127.0.0.1:${port}/__trash?id=${encodeURIComponent(it.id)}&token=${encodeURIComponent(tok)}`;
+  currentModalPath = null;
+  abortActiveVideoThumbs();
+  $('modalTitle').textContent = `🗑 ${it.name} (Trash)`;
+  $('modalMeta').textContent = `${fmt(it.size)} · Deleted ${fmtDate(it.deletedAt)} · ${it.path}`;
+  const body = $('modalBody');
+  body.classList.remove('zoom-stage', 'dragging');
+  zoomState = { scale: 1, x: 0, y: 0, dragging: false, sx: 0, sy: 0 };
+  if (isVid) {
+    setZoomControlsVisible(false);
+    body.innerHTML = `<video controls autoplay playsinline preload="metadata" src="${url}"></video>`;
+    body.querySelector('video').play().catch(() => {});
+  } else {
+    setZoomControlsVisible(true);
+    body.classList.add('zoom-stage');
+    body.innerHTML = `<img class="zoomable" src="${url}" alt="">`;
+    const img = body.querySelector('img.zoomable');
+    body.onwheel = (e) => { e.preventDefault(); updateZoom(zoomState.scale * (e.deltaY < 0 ? 1.18 : 1 / 1.18)); };
+    body.ondblclick = () => { zoomState.scale = zoomState.scale > 1.1 ? 1 : 2.2; if (zoomState.scale === 1) { zoomState.x = 0; zoomState.y = 0; } applyZoomTransform(img); };
+    body.onpointerdown = (e) => { if (zoomState.scale <= 1) return; zoomState.dragging = true; zoomState.sx = e.clientX - zoomState.x; zoomState.sy = e.clientY - zoomState.y; body.classList.add('dragging'); body.setPointerCapture(e.pointerId); };
+    body.onpointermove = (e) => { if (!zoomState.dragging) return; zoomState.x = e.clientX - zoomState.sx; zoomState.y = e.clientY - zoomState.sy; applyZoomTransform(img); };
+    const stopDrag = () => { zoomState.dragging = false; body.classList.remove('dragging'); };
+    body.onpointerup = stopDrag;
+    body.onpointercancel = stopDrag;
+  }
+  $('mediaModal').classList.remove('oculto');
+}
+
 async function carregarArquivos(force = true) {
   const isTrash = fileCat === 'trash';
   $('btEmptyTrash').classList.toggle('oculto', !isTrash);
   $('btNovaPasta').classList.toggle('oculto', isTrash);
   $('btUploadFiles').classList.toggle('oculto', isTrash);
+  $('btMoveFilesFromPc').classList.toggle('oculto', isTrash);
+  $('btMoveFoldersFromPc').classList.toggle('oculto', isTrash);
   $('fileDropZone').classList.toggle('oculto', isTrash);
   renderBreadcrumb();
 
@@ -556,20 +794,24 @@ async function carregarArquivos(force = true) {
     el.innerHTML = '<div class="file-row hdr"><span></span><span>Deleted File &amp; Original Path</span><span>Type</span><span>Deleted</span><span>Size</span><span>Action</span></div>';
     for (const it of list) {
       const row = document.createElement('div');
-      row.className = 'file-row';
+      row.className = 'file-row folder-row';
       row.innerHTML = `<span>🗑</span><div><span class="file-name"></span><small class="file-sub"></small></div><span>Trash</span><span></span><span></span><div class="acoes"></div>`;
       row.querySelector('.file-name').textContent = it.name;
       row.querySelector('.file-sub').textContent = it.path;
       row.children[3].textContent = fmtDate(it.deletedAt);
       row.children[4].textContent = fmt(it.size);
+      row.onclick = (e) => { if (!e.target.closest('button')) openTrashPreview(it); };
       const acts = row.children[5];
+      const bView = document.createElement('button');
+      bView.className = 'sec btn-sm'; bView.textContent = '👁 View';
+      bView.onclick = (e) => { e.stopPropagation(); openTrashPreview(it); };
       const bRes = document.createElement('button');
-      bRes.className = 'prim btn-sm act-restore'; bRes.textContent = 'Restore';
-      bRes.onclick = async () => { if (await chamar(bRes, 'restaurarLixeira', it.id)) { toast('Restored!'); carregarArquivos(true); } };
+      bRes.className = 'prim btn-sm'; bRes.textContent = 'Restore';
+      bRes.onclick = async (e) => { e.stopPropagation(); if (await chamar(bRes, 'restaurarLixeira', it.id)) { toast('Restored!'); carregarArquivos(true); } };
       const bPur = document.createElement('button');
-      bPur.className = 'perigo btn-sm act-del'; bPur.textContent = 'Delete';
-      bPur.onclick = async () => { if (await chamar(bPur, 'esvaziarLixeira', it.id)) { toast('Permanently deleted.'); carregarArquivos(true); } };
-      acts.append(bRes, bPur);
+      bPur.className = 'perigo btn-sm'; bPur.textContent = 'Delete';
+      bPur.onclick = async (e) => { e.stopPropagation(); if (await chamar(bPur, 'esvaziarLixeira', it.id)) { toast('Permanently deleted.'); carregarArquivos(true); } };
+      acts.append(bView, bRes, bPur);
       el.appendChild(row);
     }
     return;
@@ -579,7 +821,7 @@ async function carregarArquivos(force = true) {
   const items = await api.listarItens({ kind: 'files', category: fileCat, search, dir: currentDir });
   if (!items || !items.ok) return;
   const list = items.data || [];
-  const sig = `${fileCat}|${currentDir}|${search}|` + list.slice(0, 400).map((x) => `${x.path}:${x.type}:${x.mtime}:${x.size}`).join(',');
+  const sig = `${fileCat}|${currentDir}|${search}|` + list.slice(0, 400).map((x) => `${x.path}:${x.type}:${x.mtime}:${x.size}:${x.locked ? 1 : 0}:${x.hasLock ? 1 : 0}`).join(',');
   if (!force && sig === lastFilesSig) return;
   lastFilesSig = sig;
   if (!list.length) { el.innerHTML = '<p class="vazio" style="padding:14px">No files or folders here yet.</p>'; return; }
@@ -587,16 +829,23 @@ async function carregarArquivos(force = true) {
   for (const it of list.slice(0, 400)) {
     const row = document.createElement('div');
     row.className = 'file-row' + (it.type === 'dir' ? ' folder-row' : '');
-    const icon = it.type === 'dir' ? '📁' : (it.category === 'Documents' ? '📄' : it.category === 'Archives' ? '🗜️' : it.category === 'Programs' ? '⚙️' : '📎');
+    const icon = it.type === 'dir' ? (it.locked ? '🔒' : '📁') : (it.category === 'Documents' ? '📄' : it.category === 'Archives' ? '🗜️' : it.category === 'Programs' ? '⚙️' : '📎');
     row.innerHTML = `<span>${icon}</span><div><span class="file-name"></span><small class="file-sub"></small></div><span></span><span></span><span></span><div class="acoes"></div>`;
-    row.querySelector('.file-name').textContent = it.name + (it.encrypted ? ' 🔒' : '') + (it.localOnly ? ' ⚡Local' : '');
+    const lockTag = it.type === 'dir' ? (it.locked ? ' 🔒 Locked' : (it.hasLock ? ' 🔓 Unlocked' : '')) : '';
+    row.querySelector('.file-name').textContent = it.name + lockTag + (it.encrypted ? ' 🔒' : '') + (it.localOnly ? ' ⚡Local' : '');
     row.querySelector('.file-sub').textContent = it.path;
-    row.children[2].textContent = it.type === 'dir' ? 'Folder' : it.category;
+    row.children[2].textContent = it.type === 'dir' ? (it.locked ? 'Locked Folder' : 'Folder') : it.category;
     row.children[3].textContent = fmtDate(it.mtime);
     row.children[4].textContent = it.type === 'dir' ? '—' : fmt(it.size);
     if (it.type === 'dir') {
-      row.onclick = (e) => {
+      row.onclick = async (e) => {
         if (e.target.closest('button')) return;
+        if (it.locked) {
+          const pin = await askFolderPin('unlock', it.path);
+          if (!pin) return;
+          if (!(await chamar(null, 'unlockFolder', it.path, pin))) return;
+          toast(`Unlocked ${it.name}!`);
+        }
         currentDir = it.path;
         fileCat = 'all';
         $('fileFilters').querySelectorAll('.pill').forEach((x) => x.classList.toggle('ativo', x.dataset.cat === 'all'));
@@ -604,6 +853,56 @@ async function carregarArquivos(force = true) {
       };
     }
     const acts = row.children[5];
+    if (it.type === 'dir') {
+      if (it.locked) {
+        const bUnl = document.createElement('button');
+        bUnl.className = 'prim btn-sm'; bUnl.textContent = '🔓 Unlock';
+        bUnl.onclick = async (e) => {
+          e.stopPropagation();
+          const pin = await askFolderPin('unlock', it.path);
+          if (pin && await chamar(bUnl, 'unlockFolder', it.path, pin)) {
+            toast(`Unlocked ${it.name}!`);
+            carregarArquivos(true);
+          }
+        };
+        acts.appendChild(bUnl);
+      } else if (it.hasLock) {
+        const bReLock = document.createElement('button');
+        bReLock.className = 'sec btn-sm'; bReLock.textContent = '🔒 Lock';
+        bReLock.title = 'Lock folder again';
+        bReLock.onclick = async (e) => {
+          e.stopPropagation();
+          if (await chamar(bReLock, 'lockFolder', it.path)) { toast('Folder locked.'); carregarArquivos(true); }
+        };
+        const bChgPin = document.createElement('button');
+        bChgPin.className = 'sec btn-sm'; bChgPin.textContent = '🔑 PIN';
+        bChgPin.title = 'Change folder PIN';
+        bChgPin.onclick = async (e) => {
+          e.stopPropagation();
+          const res = await askFolderPin('change', it.path);
+          if (res && await chamar(bChgPin, 'changeFolderPin', it.path, res.oldPin, res.newPin)) { toast('Folder PIN changed!'); }
+        };
+        const bRemPin = document.createElement('button');
+        bRemPin.className = 'sec btn-sm'; bRemPin.textContent = '🔓 Remove';
+        bRemPin.title = 'Remove PIN lock';
+        bRemPin.onclick = async (e) => {
+          e.stopPropagation();
+          const pin = await askFolderPin('remove', it.path);
+          if (pin && await chamar(bRemPin, 'removeFolderLock', it.path, pin)) { toast('Folder PIN removed.'); carregarArquivos(true); }
+        };
+        acts.append(bReLock, bChgPin, bRemPin);
+      } else {
+        const bLock = document.createElement('button');
+        bLock.className = 'sec btn-sm'; bLock.textContent = '🔒 Lock';
+        bLock.title = 'Lock folder with PIN';
+        bLock.onclick = async (e) => {
+          e.stopPropagation();
+          const pin = await askFolderPin('lock', it.path);
+          if (pin && await chamar(bLock, 'setFolderLock', it.path, pin)) { toast('Folder locked with PIN!'); carregarArquivos(true); }
+        };
+        acts.appendChild(bLock);
+      }
+    }
     if (it.type === 'file') {
       const bOpen = document.createElement('button');
       bOpen.className = 'sec btn-sm act-open'; bOpen.textContent = 'Open';
@@ -677,6 +976,14 @@ $('btCriarPastaOk').onclick = async () => {
 $('btUploadFiles').onclick = async () => {
   const r = await chamar($('btUploadFiles'), 'escolherEEnviarArquivos', currentDir);
   if (r) { toast(`Uploaded ${r.uploaded} file(s)${r.deduped ? ` (${r.deduped} deduplicated)` : ''}!`); carregarArquivos(); }
+};
+$('btMoveFilesFromPc').onclick = async () => {
+  const r = await chamar($('btMoveFilesFromPc'), 'escolherEMoverParaDrive', currentDir, 'files');
+  if (r) { toast(`Moved ${r.moved || r.uploaded} file(s) from PC to TB Drive!`); carregarArquivos(true); }
+};
+$('btMoveFoldersFromPc').onclick = async () => {
+  const r = await chamar($('btMoveFoldersFromPc'), 'escolherEMoverParaDrive', currentDir, 'folders');
+  if (r) { toast(`Moved ${r.moved || r.uploaded} file(s) from PC folder(s) to TB Drive!`); carregarArquivos(true); }
 };
 $('btUploadMedia').onclick = async () => {
   const r = await chamar($('btUploadMedia'), 'escolherEEnviarArquivos', '/');
@@ -925,9 +1232,9 @@ $('btUnlockCifraDash').onclick = async () => {
 
 // Settings Options
 const DEFAULT_CACHE_GB = 5;
-const DEFAULT_PREV_MB = 256;
+const DEFAULT_PREV_GB = 2;
 const parseSizeInput = (value, fallback) => {
-  const s = String(value == null ? '' : value).trim();
+  const s = String(value == null ? '' : value).replace(/gb/ig, '').trim();
   if (!s || /^auto/i.test(s)) return fallback;
   const n = Number(s);
   return Number.isFinite(n) && n > 0 ? n : fallback;
@@ -935,16 +1242,41 @@ const parseSizeInput = (value, fallback) => {
 const atualizaToggles = () => {
   $('optCache').classList.toggle('oculto', !$('optDiskCache').checked);
   $('optPrevias').classList.toggle('oculto', !$('optPrevCache').checked);
-  if ($('optDiskCache').checked && !$('optCache').value.trim()) $('optCache').value = 'Automatic';
-  if ($('optPrevCache').checked && !$('optPrevias').value.trim()) $('optPrevias').value = 'Automatic';
+  if ($('optDiskCache').checked && !$('optCache').value.trim()) $('optCache').value = String(DEFAULT_CACHE_GB);
+  if ($('optPrevCache').checked && !$('optPrevias').value.trim()) $('optPrevias').value = String(DEFAULT_PREV_GB);
+};
+let cacheSaveTimer = null;
+async function autoSaveCacheOptions(silent = false) {
+  const diskOn = $('optDiskCache').checked;
+  const prevOn = $('optPrevCache').checked;
+  const cacheGB = parseSizeInput($('optCache').value, DEFAULT_CACHE_GB);
+  const prevGB = parseSizeInput($('optPrevias').value, DEFAULT_PREV_GB);
+  const r = await chamar(null, 'salvarOpcoes', {
+    cacheSizeGB: cacheGB,
+    modoEnvio: diskOn ? 'cache' : 'direto',
+    cachePreviasMB: prevOn ? Math.round(prevGB * 1024) : 0,
+  });
+  if (r && !silent) {
+    if (r.remontar === 'feito') toast('Cache settings auto-saved & drive remounted!');
+    else if (r.remontar === 'depois') toast('Cache settings saved! Remount will apply after upload.');
+    else toast('Cache settings auto-saved!');
+  }
+}
+const scheduleAutoSaveCache = () => {
+  clearTimeout(cacheSaveTimer);
+  cacheSaveTimer = setTimeout(() => autoSaveCacheOptions(false), 700);
 };
 const atualizaSyncModo = () => {
   const isHorario = $('optSyncModo').value === 'horario';
   $('lblSyncIntervalo').classList.toggle('oculto', isHorario);
   $('lblSyncHorario').classList.toggle('oculto', !isHorario);
 };
-$('optDiskCache').addEventListener('change', atualizaToggles);
-$('optPrevCache').addEventListener('change', atualizaToggles);
+$('optDiskCache').addEventListener('change', () => { atualizaToggles(); autoSaveCacheOptions(false); });
+$('optPrevCache').addEventListener('change', () => { atualizaToggles(); autoSaveCacheOptions(false); });
+$('optCache').addEventListener('input', scheduleAutoSaveCache);
+$('optCache').addEventListener('change', () => { clearTimeout(cacheSaveTimer); autoSaveCacheOptions(false); });
+$('optPrevias').addEventListener('input', scheduleAutoSaveCache);
+$('optPrevias').addEventListener('change', () => { clearTimeout(cacheSaveTimer); autoSaveCacheOptions(false); });
 $('optSyncModo').addEventListener('change', atualizaSyncModo);
 $('optAutoMount').addEventListener('change', async () => {
   if (await chamar(null, 'salvarOpcoes', { autoMount: $('optAutoMount').checked })) {
@@ -968,11 +1300,12 @@ async function carregarOpcoes() {
   $('optAutoStart').checked = !!o.autoStart;
   const cacheOn = o.modoEnvio === 'cache';
   $('optDiskCache').checked = cacheOn;
-  $('optCache').value = cacheOn && Number(o.cacheSizeGB) && Number(o.cacheSizeGB) !== DEFAULT_CACHE_GB ? String(o.cacheSizeGB) : 'Automatic';
+  $('optCache').value = String(Number(o.cacheSizeGB) || DEFAULT_CACHE_GB);
   $('optMiniaturas').checked = o.miniaturas === true;
-  const prevMB = o.cachePreviasMB ?? 0;
+  const prevMB = o.cachePreviasMB ?? (DEFAULT_PREV_GB * 1024);
   $('optPrevCache').checked = prevMB > 0;
-  $('optPrevias').value = prevMB > 0 && Number(prevMB) !== DEFAULT_PREV_MB ? String(prevMB) : 'Automatic';
+  const prevGB = prevMB > 0 ? +(prevMB / 1024).toFixed(2) : DEFAULT_PREV_GB;
+  $('optPrevias').value = String(prevGB);
   $('optCifrarIndice').checked = o.cifrarIndice !== false;
   if (estado && estado.sync) {
     $('optSyncAuto').checked = estado.sync.auto !== false;
@@ -996,7 +1329,7 @@ $('btSalvarOpc').onclick = async () => {
     cacheSizeGB: parseSizeInput($('optCache').value, DEFAULT_CACHE_GB),
     modoEnvio: diskOn ? 'cache' : 'direto',
     miniaturas: $('optMiniaturas').checked,
-    cachePreviasMB: prevOn ? parseSizeInput($('optPrevias').value, DEFAULT_PREV_MB) : 0,
+    cachePreviasMB: prevOn ? Math.round(parseSizeInput($('optPrevias').value, DEFAULT_PREV_GB) * 1024) : 0,
     cifrarIndice: $('optCifrarIndice').checked,
   };
   if (pastaCacheEscolhida !== undefined) o.pastaCache = pastaCacheEscolhida;

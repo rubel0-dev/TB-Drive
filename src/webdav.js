@@ -37,6 +37,9 @@ const MIME = {
 
 const tagParte = (x) => (x.chat ? `${x.chat.type[0]}${x.chat.id || ''}.${x.msgId}` : x.msgId);
 
+const LOCKED_NOTICE_NAME = '🔒 Locked - Enter PIN in TB Drive.txt';
+const LOCKED_NOTICE_BUF = Buffer.from('This folder is locked by TB Drive.\r\nOpen TB Drive and enter your PIN to unlock it.\r\n', 'utf8');
+
 class DriveServer {
   /**
    * @param {object} o
@@ -111,6 +114,9 @@ class DriveServer {
     if (u.pathname === '/__thumb' && (req.method === 'GET' || req.method === 'HEAD')) {
       return this._serveThumb(req, res, u);
     }
+    if (u.pathname === '/__trash' && (req.method === 'GET' || req.method === 'HEAD')) {
+      return this._serveTrash(req, res, u);
+    }
     switch (req.method) {
       case 'OPTIONS':
         res.writeHead(200, { Allow: 'OPTIONS, GET, HEAD, PUT, DELETE, PROPFIND, PROPPATCH, MKCOL, MOVE, COPY, LOCK, UNLOCK' });
@@ -161,9 +167,16 @@ class DriveServer {
     let xml = '<?xml version="1.0" encoding="utf-8"?><D:multistatus xmlns:D="DAV:">';
     xml += this._propXml(node);
     if (depth > 0 && node.type === 'dir') {
-      const filhos = this.index.list(p);
-      for (const c of filhos) xml += this._propXml(c);
-      if (this.ganchos.aoListar) { try { this.ganchos.aoListar(filhos.filter((c) => c.type === 'file')); } catch {} }
+      if (this.ganchos.isLocked && this.ganchos.isLocked(p)) {
+        if (this.ganchos.onLockedAccess) { try { this.ganchos.onLockedAccess(p); } catch {} }
+        const noticePath = (p === '/' ? '' : p) + '/' + LOCKED_NOTICE_NAME;
+        const noticeNode = { path: noticePath, type: 'file', size: LOCKED_NOTICE_BUF.length, mtime: node.mtime || Date.now(), ctime: node.ctime || Date.now(), parts: [] };
+        xml += this._propXml(noticeNode);
+      } else {
+        const filhos = this.index.list(p);
+        for (const c of filhos) xml += this._propXml(c);
+        if (this.ganchos.aoListar) { try { this.ganchos.aoListar(filhos.filter((c) => c.type === 'file')); } catch {} }
+      }
     }
     xml += '</D:multistatus>';
     res.writeHead(207, { 'Content-Type': 'application/xml; charset=utf-8' });
@@ -205,7 +218,23 @@ class DriveServer {
     }
   }
 
+  async _serveTrash(req, res, u) {
+    const id = u.searchParams.get('id') || '';
+    const item = this.ganchos.getTrashItem ? this.ganchos.getTrashItem(id) : null;
+    const node = item ? (item.node || (item.parts ? { ...item, type: 'file' } : null)) : null;
+    if (!node || node.type !== 'file') { res.writeHead(404); return res.end(); }
+    return this._streamNode(req, res, node, u);
+  }
+
   async _get(req, res, p, u) {
+    if (baseOf(p) === LOCKED_NOTICE_NAME && this.ganchos.isLocked && this.ganchos.isLocked(parentOf(p))) {
+      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Length': LOCKED_NOTICE_BUF.length });
+      return res.end(req.method === 'HEAD' ? undefined : LOCKED_NOTICE_BUF);
+    }
+    if (this.ganchos.isLocked && this.ganchos.isLocked(p)) {
+      if (this.ganchos.onLockedAccess) { try { this.ganchos.onLockedAccess(p); } catch {} }
+      res.writeHead(403); return res.end('Folder is locked. Enter PIN in TB Drive.');
+    }
     const node = this.index.get(p);
     if (!node) { res.writeHead(404); return res.end(); }
     if (node.type === 'dir') {
@@ -213,6 +242,10 @@ class DriveServer {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       return res.end(req.method === 'HEAD' ? '' : `<!doctype html><meta charset="utf-8"><h3>${esc(node.path)}</h3><ul>${items}</ul>`);
     }
+    return this._streamNode(req, res, node, u);
+  }
+
+  async _streamNode(req, res, node, u) {
     const size = node.size || 0;
     let start = 0, end = size - 1, status = 200;
     const range = req.headers.range;
@@ -301,6 +334,10 @@ class DriveServer {
 
   async _put(req, res, p) {
     if (p === '/') { res.writeHead(405); return res.end(); }
+    if (this.ganchos.isLocked && this.ganchos.isLocked(p)) {
+      for await (const _c of req) { /* drain */ }
+      res.writeHead(403); return res.end('Folder is locked.');
+    }
     let parent = this.index.get(parentOf(p));
     if (!parent || parent.type !== 'dir') {
       // Some clients (rclone in direct mode) can send the file before the folder's MKCOL lands.
@@ -420,6 +457,7 @@ class DriveServer {
   }
 
   async _delete(req, res, p) {
+    if (this.ganchos.isLocked && this.ganchos.isLocked(p)) { res.writeHead(403); return res.end('Folder is locked.'); }
     const node = this.index.get(p);
     const manter = this.ganchos.antesDeApagar ? this.ganchos.antesDeApagar(p) : false;
     const isTemp = /(?:^|\/)(?:~\$|\._|\.tmp$)|\.tmp$|\.crdownload$|\.part$/i.test(p);
@@ -436,6 +474,7 @@ class DriveServer {
 
   async _mkcol(req, res, p) {
     await this._readBody(req);
+    if (this.ganchos.isLocked && this.ganchos.isLocked(parentOf(p))) { res.writeHead(403); return res.end('Folder is locked.'); }
     if (this.index.get(p)) { res.writeHead(405); return res.end(); }
     const parent = this.index.get(parentOf(p));
     if (!parent) { res.writeHead(409); return res.end(); }
@@ -450,6 +489,9 @@ class DriveServer {
     if (!destHeader) { res.writeHead(400); return res.end('Missing Destination'); }
     let dest;
     try { dest = norm(decodeURIComponent(new URL(destHeader, 'http://x').pathname)); } catch { res.writeHead(400); return res.end(); }
+    if (this.ganchos.isLocked && (this.ganchos.isLocked(p) || this.ganchos.isLocked(dest))) {
+      res.writeHead(403); return res.end('Folder is locked.');
+    }
     const overwrite = (req.headers.overwrite || 'T').toUpperCase() !== 'F';
     const existed = !!this.index.get(dest);
     const removed = req.method === 'MOVE' ? this.index.move(p, dest, overwrite) : this.index.copy(p, dest, overwrite);

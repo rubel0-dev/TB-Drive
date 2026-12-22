@@ -211,7 +211,7 @@ class Mounter {
       '--vfs-read-ahead=16M',
       '--vfs-cache-poll-interval=15s',
       '--buffer-size=16M',
-      '--dir-cache-time=10s',
+      '--dir-cache-time=3s',
       '--poll-interval=0',
       '--timeout=2h',
       '--contimeout=30s',
@@ -299,4 +299,4 @@ class Mounter {
   }
 }
 
-module.exports = { Mounter, winfspInstalled, freeLetters, driveExists, limparCacheAntigo, cleanupStaleShell, cleanupAfterUnmount };
+module.exports = { Mounter, winfspInstalled, freeLetters, driveExists, limparCacheAntigo, cleanupStaleShell, cleanupAfterUnmount, notifyShellRefresh };

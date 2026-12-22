@@ -40,9 +40,16 @@ class Previas {
     const nome = this._nome(chave, offset);
     const it = this.itens.get(nome);
     if (!it) return null;
+    const full = path.join(this.dir, nome);
     try {
-      const buf = await fsp.readFile(path.join(this.dir, nome));
-      it.uso = Date.now();
+      const buf = await fsp.readFile(full);
+      const now = Date.now();
+      // Persist access time to disk (throttled) so LRU survives restarts: clicked/viewed files stay cached.
+      if (now - (it.uso || 0) > 30000) {
+        const t = new Date(now);
+        fsp.utimes(full, t, t).catch(() => {});
+      }
+      it.uso = now;
       return buf;
     } catch { this.itens.delete(nome); this.total -= it.tam; return null; }
   }

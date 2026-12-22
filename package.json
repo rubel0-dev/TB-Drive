@@ -1,6 +1,6 @@
 {
   "name": "tbdrive",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "TB Drive - Telegram cloud drive on Windows",
   "main": "main.js",
   "author": "Rubel",
@@ -8,7 +8,7 @@
   "private": true,
   "scripts": {
     "start": "electron .",
-    "test": "node test/test-envio-cifra.js && node test/test-sync.js && node test/test-pastas.js && node test/test-login-cache.js && node test/test-icones.js && node test/test-parent-folder.js && node test/test-drive.js && node test/test-fixes.js && node test/test-channels-failover.js && node test/test-updater.js",
+    "test": "node test/test-envio-cifra.js && node test/test-sync.js && node test/test-pastas.js && node test/test-login-cache.js && node test/test-icones.js && node test/test-parent-folder.js && node test/test-drive.js && node test/test-fixes.js && node test/test-channels-failover.js && node test/test-updater.js && node test/test-v103-features.js",
     "test:ui": "electron build/verify-login-flow.js",
     "dist": "npm run dist:public",
     "dist:all": "npm run dist:personal && npm run dist:public",
